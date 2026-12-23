@@ -1,0 +1,14 @@
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# Runtime uploads & local storage
+MiniAgentHub-Backend/uploads/
+RAG/rag_storage/
+RAG/.pytest_cache/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log

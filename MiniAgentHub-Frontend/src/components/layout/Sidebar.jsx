@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import useAuthStore from '../../store/authStore';
 import useSidebarStore from '../../store/sidebarStore';
 import useGenerationStore from '../../store/useGenerationStore';
-import { MessageSquare, Settings, Users, User, LogOut, MoreVertical, Pencil, Trash2, Check, X, Menu, PanelLeftClose, PanelLeftOpen, Share2, Copy, ChevronDown, ChevronRight, Download, Clock, Loader2 } from 'lucide-react';
+import useChatModeStore from '../../store/chatModeStore';
+import { MessageSquare, Settings, Users, User, LogOut, MoreVertical, Pencil, Trash2, Check, X, Menu, PanelLeftClose, PanelLeftOpen, Share2, Copy, ChevronDown, ChevronRight, Download, Clock, Loader2, Database, Building2, ShieldCheck } from 'lucide-react';
 import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import axiosClient from '../../services/axiosClient';
 import useThemeStore from '../../store/themeStore';
@@ -20,6 +21,8 @@ function Sidebar() {
   const permissions = useAuthStore((state) => state.permissions) || [];
   const { isCollapsed, toggleSidebar } = useSidebarStore();
   const generatingSessions = useGenerationStore((state) => state.generatingSessions);
+  const { chatType, activeGroup, myGroups, setPersonalMode, setInternalGroup, setMyGroups } = useChatModeStore();
+  const [isInternalExpanded, setIsInternalExpanded] = useState(true);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -63,12 +66,32 @@ function Sidebar() {
     };
   }, []);
 
+  const fetchMyGroups = async () => {
+    try {
+      const res = await axiosClient.get('/groups/my-groups');
+      const list = res.data || [];
+      setMyGroups(list);
+    } catch (error) {
+      console.error('Error fetching my internal groups:', error);
+    }
+  };
+
   const fetchSessions = async (reset = false) => {
     try {
       const targetPage = reset ? 1 : page;
       if (reset) setIsLoadingMore(false);
       
-      const res = await axiosClient.get(`/chat-sessions?page=${targetPage}&limit=20&_t=${Date.now()}`);
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: '20',
+        chatType: chatType || 'personal',
+        _t: String(Date.now())
+      });
+      if (chatType === 'internal' && activeGroup?.id) {
+        params.set('groupId', activeGroup.id);
+      }
+
+      const res = await axiosClient.get(`/chat-sessions?${params.toString()}`);
       const data = res.data || (Array.isArray(res) ? res : []);
       const totalPages = res.totalPages || 1;
       
@@ -102,7 +125,16 @@ function Sidebar() {
     const handleUpdate = () => fetchSessions(true);
     window.addEventListener('sessions-updated', handleUpdate);
     return () => window.removeEventListener('sessions-updated', handleUpdate);
-  }, [user]); 
+  }, [user, chatType, activeGroup?.id]);
+
+  useEffect(() => {
+    if (user?.id) {
+      fetchMyGroups();
+    }
+    const handleGroupsUpdate = () => fetchMyGroups();
+    window.addEventListener('groups-updated', handleGroupsUpdate);
+    return () => window.removeEventListener('groups-updated', handleGroupsUpdate);
+  }, [user?.id]);
 
   useEffect(() => {
     const checkUserGroups = async () => {
@@ -292,13 +324,70 @@ function Sidebar() {
         </div>
         
         <nav className="space-y-1 flex flex-col flex-1 min-h-0">
-          <div 
-            onClick={() => { navigate('/'); setIsMobileOpen(false); }}
-            className={`${getNavClass('/')} shrink-0`}
-          >
-            <MessageSquare size={20} />
-            <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.chat')}</span>
-          </div>
+          {(user?.role === 'Admin' || permissions.includes('PERSONAL_CHAT') || permissions.includes('CHAT')) && (
+            <div 
+              onClick={() => { setPersonalMode(); navigate('/'); setIsMobileOpen(false); }}
+              className={`flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-4' : 'px-4'} w-full py-3 rounded-lg cursor-pointer transition-colors shrink-0 ${(location.pathname === '/' || location.pathname.startsWith('/chat/')) && chatType === 'personal' ? 'bg-blue-50 dark:bg-[#1a233a] text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a] hover:text-gray-900 dark:hover:text-gray-200'}`}
+            >
+              <MessageSquare size={20} />
+              <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('ragNav.personalChat')}</span>
+            </div>
+          )}
+
+          {myGroups.length > 0 && (user?.role === 'Admin' || permissions.includes('INTERNAL_CHAT')) && (
+            <div className="pt-1 shrink-0">
+              <div
+                onClick={() => setIsInternalExpanded(!isInternalExpanded)}
+                className={`flex items-center justify-between ${isCollapsed ? 'lg:justify-center px-2' : 'px-4'} py-2 text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-600 dark:hover:text-gray-300 transition-colors`}
+              >
+                <span className={`flex items-center gap-1.5 ${isCollapsed ? 'lg:hidden' : ''}`}>
+                  <Building2 size={13} className="text-emerald-500" />
+                  {t('ragNav.internalChat')}
+                </span>
+                {!isCollapsed && (isInternalExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
+              </div>
+
+              {isInternalExpanded && (
+                <div className="space-y-0.5 max-h-40 overflow-y-auto pr-0.5">
+                  {myGroups.map((grp) => {
+                    const isSelected = (location.pathname === '/' || location.pathname.startsWith('/chat/')) && chatType === 'internal' && activeGroup?.id === grp.id;
+                    return (
+                      <div
+                        key={grp.id}
+                        onClick={() => {
+                          setInternalGroup(grp);
+                          navigate('/');
+                          setIsMobileOpen(false);
+                        }}
+                        title={t('ragNav.groupStoresTooltip', { name: grp.name, count: grp.indexed_doc_count || 0 })}
+                        className={`flex items-center justify-between gap-2 ${isCollapsed ? 'lg:justify-center lg:px-0 px-4' : 'px-4'} py-2.5 rounded-lg cursor-pointer transition-colors ${isSelected ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a]'}`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Database size={16} className="shrink-0 text-emerald-500" />
+                          <span className={`font-medium text-sm truncate ${isCollapsed ? 'lg:hidden' : ''}`}>{grp.name}</span>
+                        </div>
+                        {!isCollapsed && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-[#26272b] text-gray-500 dark:text-gray-400 shrink-0">
+                            {grp.indexed_doc_count || 0}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {(user?.role === 'Admin' || permissions.includes('DOCSTORE_VIEW')) && (
+            <div 
+              onClick={() => { navigate('/document-stores'); setIsMobileOpen(false); }}
+              className={`flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-4' : 'px-4'} w-full py-3 rounded-lg cursor-pointer transition-colors shrink-0 ${location.pathname.startsWith('/document-stores') ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a] hover:text-gray-900 dark:hover:text-gray-200'}`}
+            >
+              <Database size={20} />
+              <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('ragNav.documentStores')}</span>
+            </div>
+          )}
 
           {(user?.role === 'Admin' || permissions.includes('USER_R') || permissions.includes('USER_U')) && (
             <div 
@@ -317,6 +406,16 @@ function Sidebar() {
             >
               <Users size={20} />
               <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.group')}</span>
+            </div>
+          )}
+
+          {user?.role === 'Admin' && (
+            <div 
+              onClick={() => { navigate('/audit-logs'); setIsMobileOpen(false); }}
+              className={`${getNavClass('/audit-logs')} shrink-0`}
+            >
+              <ShieldCheck size={20} />
+              <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('auditLogs.menuTitle')}</span>
             </div>
           )}
 
@@ -576,12 +675,14 @@ function Sidebar() {
             style={menuPosition}
             onClick={e => e.stopPropagation()}
           >
-            <button 
-              onClick={(e) => { e.stopPropagation(); setActiveMenuId(null); setShareSessionId(activeSession.id); }}
-              className="w-full text-left px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#26272b] flex items-center gap-2 transition-colors"
-            >
-              <Share2 size={14} /> {t('sidebar.share')}
-            </button>
+            {activeSession.chat_type !== 'internal' && (
+              <button 
+                onClick={(e) => { e.stopPropagation(); setActiveMenuId(null); setShareSessionId(activeSession.id); }}
+                className="w-full text-left px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#26272b] flex items-center gap-2 transition-colors"
+              >
+                <Share2 size={14} /> {t('sidebar.share')}
+              </button>
+            )}
             <button 
               onClick={(e) => { handleStartEdit(e, activeSession); }}
               className="w-full text-left px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#26272b] flex items-center gap-2 transition-colors"

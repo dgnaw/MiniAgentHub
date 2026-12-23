@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const authController = require('../controllers/authController');
-const { authLimiter } = require('../middleware/rateLimiter');
+const { authLimiter, forgotPasswordLimiter } = require('../middleware/rateLimiter');
 
 
 const handleValidationErrors = (req, res, next) => {
@@ -23,7 +23,7 @@ router.post('/login', authLimiter, [
         .isLength({ min: 6 }).withMessage('Mật khẩu phải chứa ít nhất 6 ký tự.')
 ], handleValidationErrors, authController.login);
 
-router.post('/forgot-password', authLimiter, [
+router.post('/forgot-password', forgotPasswordLimiter, [
     body('email')
         .trim()
         .notEmpty().withMessage('Email không được để trống.')
@@ -32,5 +32,18 @@ router.post('/forgot-password', authLimiter, [
 
 router.post('/refresh-token', authController.refreshToken);
 router.post('/logout', authController.logout);
+
+router.post('/auth/2fa/setup', authController.setup2FA);
+router.post('/auth/2fa/verify', [
+    body('token').trim().notEmpty().withMessage('Mã OTP không được để trống.')
+], handleValidationErrors, authController.verify2FA);
+router.post('/auth/2fa/disable', [
+    body('password').notEmpty().withMessage('Mật khẩu không được để trống.'),
+    body('token').trim().notEmpty().withMessage('Mã OTP không được để trống.')
+], handleValidationErrors, authController.disable2FA);
+router.post('/auth/2fa/login-verify', authLimiter, [
+    body('tempToken').notEmpty().withMessage('Phiên xác thực 2FA không hợp lệ.'),
+    body('token').trim().notEmpty().withMessage('Mã OTP không được để trống.')
+], handleValidationErrors, authController.verify2FALogin);
 
 module.exports = router;

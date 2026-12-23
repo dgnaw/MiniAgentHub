@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { UserPlus, Info, Users, Settings, Trash2, Loader2, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { UserPlus, Info, Users, Settings, Trash2, Loader2, AlertCircle, ChevronLeft, ChevronRight, Database } from 'lucide-react';
 import axiosClient from '../services/axiosClient';
 import Sidebar from '../components/layout/Sidebar';
 import GroupFormModal from '../components/modals/GroupFormModal';
+import GroupDocumentStoresModal from '../components/modals/GroupDocumentStoresModal';
 import ConfirmModal from '../components/modals/ConfirmModal';
 import useAuthStore from '../store/authStore';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +24,7 @@ const GroupManagement = () => {
   const itemsPerPage = 5; const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState('create');
   const [selectedGroup, setSelectedGroup] = useState(null);
+  const [storeModalGroup, setStoreModalGroup] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
 
   const isMounted = useRef(true);
@@ -263,10 +265,13 @@ const GroupManagement = () => {
               <div className="min-w-full md:min-w-[700px]">
                 {/* --- Table Header (Desktop Only) --- */}
                 <div className="hidden md:grid grid-cols-12 px-4 md:px-6 py-4 border-b border-gray-200 dark:border-[#26272b] bg-gray-50 dark:bg-[#1a1b20]">
-                  <div className="col-span-5 text-[10px] font-bold text-gray-500 tracking-[0.15em] uppercase pl-[40px]">
+                  <div className="col-span-4 text-[10px] font-bold text-gray-500 tracking-[0.15em] uppercase pl-[40px]">
                     {t('groupManagement.groupName')}
                   </div>
-                  <div className="col-span-4 text-[10px] font-bold text-gray-500 tracking-[0.15em] uppercase text-center">
+                  <div className="col-span-3 text-[10px] font-bold text-gray-500 tracking-[0.15em] uppercase text-center">
+                    {t('groupRbac.colDocStores')}
+                  </div>
+                  <div className="col-span-2 text-[10px] font-bold text-gray-500 tracking-[0.15em] uppercase text-center">
                     {t('groupManagement.memberCount')}
                   </div>
                   <div className="col-span-3 text-[10px] font-bold text-gray-500 tracking-[0.15em] uppercase text-right">
@@ -297,31 +302,52 @@ const GroupManagement = () => {
                       >
                         {/* --- Mobile Card Layout --- */}
                         <div className="flex justify-between items-start md:contents">
-                          <div className="md:col-span-5 flex items-center gap-3 md:gap-4 min-w-0">
+                          <div className="md:col-span-4 flex items-center gap-3 md:gap-4 min-w-0">
                             <input 
                               type="checkbox" 
                               checked={selectedGroupIds.includes(group.id)}
                               onChange={() => handleSelectGroup(group.id)}
                               className="w-4 h-4 shrink-0 rounded border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#2a2b30] accent-blue-500 cursor-pointer" 
                             />
-                            <div>
-                              <div className="text-sm font-medium text-blue-600 dark:text-[#a5c6f7]">
-                              {group.group_name || group.name || t('groupManagement.noName')}
-                            </div>
-                            <div className="md:hidden text-xs text-gray-500 mt-1">
-                              {group.member_count || group.memberCount || group.members?.length || 0} {t('groupManagement.members')}
-                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-blue-600 dark:text-[#a5c6f7] truncate">
+                                {group.group_name || group.name || t('groupManagement.noName')}
+                              </div>
+                              <div className="md:hidden text-xs text-gray-500 mt-1">
+                                {group.member_count || group.memberCount || group.members?.length || 0} {t('groupManagement.members')} · {(group.documentStores || []).length} Stores
+                              </div>
                             </div>
                           </div>
 
-                          <div className="hidden md:block md:col-span-4 text-sm text-gray-700 dark:text-gray-300 text-center">
+                          <div className="hidden md:flex md:col-span-3 flex-wrap items-center justify-center gap-1">
+                            {(group.documentStores || []).length === 0 ? (
+                              <span className="text-xs text-gray-400">{t('groupRbac.notAttached')}</span>
+                            ) : (
+                              group.documentStores.slice(0, 2).map((s) => (
+                                <span key={s.id} className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-medium truncate max-w-[120px]" title={s.name}>
+                                  {s.name}
+                                </span>
+                              ))
+                            )}
+                            {(group.documentStores || []).length > 2 && (
+                              <span className="text-[11px] text-gray-400">+{group.documentStores.length - 2}</span>
+                            )}
+                          </div>
+
+                          <div className="hidden md:block md:col-span-2 text-sm text-gray-700 dark:text-gray-300 text-center">
                             {group.member_count || group.memberCount || group.members?.length || 0} {t('groupManagement.members')}
                           </div>
 
-                          <div className="md:col-span-3 flex items-center justify-end gap-4 text-gray-500 dark:text-gray-400">
+                          <div className="md:col-span-3 flex items-center justify-end gap-3.5 text-gray-500 dark:text-gray-400">
                             <button onClick={() => handleOpenInfoModal(group)} className="hover:text-gray-900 dark:hover:text-white transition-colors" title={t('groupManagement.tooltipInfo')}>
                               <Info size={18} />
                             </button>
+
+                            {(user?.role === 'Admin' || permissions.includes('GROUP_U') || permissions.includes('DOCSTORE_CREATE') || permissions.includes('DOCSTORE_UPDATE')) && (
+                              <button onClick={() => setStoreModalGroup(group)} className="hover:text-emerald-500 transition-colors" title={t('groupRbac.tooltipAttachStores')}>
+                                <Database size={18} />
+                              </button>
+                            )}
 
                             {(user?.role === 'Admin' || permissions.includes('GROUP_U')) && (
                               <>
@@ -390,6 +416,16 @@ const GroupManagement = () => {
           mode={modalMode}
           initialData={selectedGroup}
           onSave={handleSaveGroup}
+        />
+
+        <GroupDocumentStoresModal
+          isOpen={Boolean(storeModalGroup)}
+          group={storeModalGroup}
+          onClose={() => setStoreModalGroup(null)}
+          onSaved={() => {
+            fetchGroups();
+            window.dispatchEvent(new CustomEvent('groups-updated'));
+          }}
         />
       </div>
       <ConfirmModal

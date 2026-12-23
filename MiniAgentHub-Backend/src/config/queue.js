@@ -4,6 +4,7 @@ const Redis = require('ioredis');
 const isRedisEnabled = process.env.USE_REDIS !== 'false';
 
 let emailQueue;
+let ragIndexQueue;
 let queueConnection = null;
 
 if (isRedisEnabled) {
@@ -26,11 +27,21 @@ if (isRedisEnabled) {
         queueErrorLogged = false;
     });
 
-    emailQueue = new Queue('emailQueue', { 
+    emailQueue = new Queue('emailQueue', {
         connection: queueConnection,
         defaultJobOptions: {
-            removeOnComplete: true, 
-            removeOnFail: true      
+            removeOnComplete: true,
+            removeOnFail: true
+        }
+    });
+
+    ragIndexQueue = new Queue('ragIndexQueue', {
+        connection: queueConnection,
+        defaultJobOptions: {
+            attempts: 2,
+            backoff: { type: 'exponential', delay: 3000 },
+            removeOnComplete: true,
+            removeOnFail: 50
         }
     });
 } else {
@@ -41,11 +52,24 @@ if (isRedisEnabled) {
                 try {
                     await processEmailJob({ name, data });
                 } catch (error) {
-                    console.error('[MockQueue] Job failed:', error);
+                    console.error('[MockQueue] Email job failed:', error);
+                }
+            }, 0);
+        }
+    };
+
+    ragIndexQueue = {
+        add: async (name, data) => {
+            const { processRagIndexJob } = require('../workers/ragIndexWorker');
+            setTimeout(async () => {
+                try {
+                    await processRagIndexJob({ name, data });
+                } catch (error) {
+                    console.error('[MockQueue] RAG index job failed:', error);
                 }
             }, 0);
         }
     };
 }
 
-module.exports = { emailQueue, connection: queueConnection };
+module.exports = { emailQueue, ragIndexQueue, connection: queueConnection };

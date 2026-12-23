@@ -1,30 +1,71 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, UserPlus, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, UserPlus, ChevronDown, ChevronUp, Shield, Database, Users, Building2, Check, Sparkles } from 'lucide-react';
 import axiosClient from '../../services/axiosClient';
 import useAuthStore from '../../store/authStore';
 import { useTranslation } from 'react-i18next';
+import StatusBadge from '../docstore/StatusBadge';
+
+const PRESETS = [
+  {
+    id: 'employee',
+    labelKey: 'groupRbac.presetEmployeeLabel',
+    descKey: 'groupRbac.presetEmployeeDesc',
+    keys: ['INTERNAL_CHAT']
+  },
+  {
+    id: 'knowledge_lead',
+    labelKey: 'groupRbac.presetLeadLabel',
+    descKey: 'groupRbac.presetLeadDesc',
+    keys: ['INTERNAL_CHAT', 'DOCSTORE_VIEW', 'DOCSTORE_CREATE', 'DOCSTORE_UPDATE', 'DOCSTORE_DELETE']
+  },
+  {
+    id: 'admin_ops',
+    labelKey: 'groupRbac.presetOpsLabel',
+    descKey: 'groupRbac.presetOpsDesc',
+    keys: ['INTERNAL_CHAT', 'USER_R', 'USER_C', 'USER_U', 'USER_D', 'GROUP_R', 'GROUP_C', 'GROUP_U', 'GROUP_D']
+  }
+];
+
+const RAG_PERMISSIONS = [
+  { key: 'INTERNAL_CHAT', labelKey: 'groupRbac.permInternalChat', descKey: 'groupRbac.permInternalChatDesc' },
+  { key: 'DOCSTORE_VIEW', labelKey: 'groupRbac.permDocstoreView', descKey: 'groupRbac.permDocstoreViewDesc' },
+  { key: 'DOCSTORE_CREATE', labelKey: 'groupRbac.permDocstoreCreate', descKey: 'groupRbac.permDocstoreCreateDesc' },
+  { key: 'DOCSTORE_UPDATE', labelKey: 'groupRbac.permDocstoreUpdate', descKey: 'groupRbac.permDocstoreUpdateDesc' },
+  { key: 'DOCSTORE_DELETE', labelKey: 'groupRbac.permDocstoreDelete', descKey: 'groupRbac.permDocstoreDeleteDesc' }
+];
+
+const USER_CRUD = [
+  { key: 'USER_R', labelKey: 'groupRbac.crudRead' },
+  { key: 'USER_C', labelKey: 'groupRbac.crudCreate' },
+  { key: 'USER_U', labelKey: 'groupRbac.crudUpdate' },
+  { key: 'USER_D', labelKey: 'groupRbac.crudDelete' }
+];
+
+const GROUP_CRUD = [
+  { key: 'GROUP_R', labelKey: 'groupRbac.crudRead' },
+  { key: 'GROUP_C', labelKey: 'groupRbac.crudCreate' },
+  { key: 'GROUP_U', labelKey: 'groupRbac.crudUpdate' },
+  { key: 'GROUP_D', labelKey: 'groupRbac.crudDelete' }
+];
 
 const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData = null }) => {
   const user = useAuthStore((state) => state.user);
   const userPermissions = useAuthStore((state) => state.permissions) || [];
   const { t } = useTranslation();
+
   const [groupName, setGroupName] = useState('');
-  const [entityType, setEntityType] = useState(initialData?.entityType || 'users');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
-  
-  const [permissions, setPermissions] = useState({
-    create: initialData?.permissions?.create || false,
-    read: initialData?.permissions?.read || false,
-    update: initialData?.permissions?.update || false,
-    delete: initialData?.permissions?.delete || false,
-  });
+  const [selectedPermKeys, setSelectedPermKeys] = useState(['INTERNAL_CHAT']);
+  const [selectedStoreIds, setSelectedStoreIds] = useState([]);
+  const [availableStores, setAvailableStores] = useState([]);
 
-  const canUpdate = user?.role === 'Admin' || userPermissions.includes('GROUP_U');
+  const isAdmin = user?.role === 'Admin';
+  const canUpdate = isAdmin || userPermissions.includes('GROUP_U');
+  const canAttachStores = isAdmin || userPermissions.includes('DOCSTORE_VIEW') || userPermissions.includes('DOCSTORE_CREATE') || userPermissions.includes('DOCSTORE_UPDATE');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [members, setMembers] = useState([]);
-  
   const [searchQuery, setSearchQuery] = useState('');
   const [allUsers, setAllUsers] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -41,87 +82,98 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      setFormError('');
-      setGroupName(initialData?.group_name || initialData?.name || '');
-      setDescription(initialData?.description || '');
-      setEntityType(initialData?.entityType || 'users');
-      setPermissions({
-        create: initialData?.permissions?.create || false,
-        read: initialData?.permissions?.read || false,
-        update: initialData?.permissions?.update || false,
-        delete: initialData?.permissions?.delete || false,
-      });
+    if (!isOpen) return;
 
-      if ((mode === 'update' || mode === 'members' || mode === 'info') && initialData?.id) {
-        const fetchMembers = async () => {
-          try {
-            const res = await axiosClient.get(`/groups/${initialData.id}`);
-            const groupData = res.data || res;
-            const membersData = groupData.members || [];
-            setMembers(membersData.map(u => ({
-              id: u.id,
-              name: u.full_name || u.email,
-              avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(u.full_name || u.email)}&background=random`
-            })));
-          } catch (error) { console.error('Error fetching group members:', error); }
-        };
-        fetchMembers();
-      } else {
-        setMembers([]);
-      }
+    setFormError('');
+    setGroupName(initialData?.group_name || initialData?.name || '');
+    setDescription(initialData?.description || '');
+
+    if (mode === 'create') {
+      setSelectedPermKeys(['INTERNAL_CHAT']);
+      setSelectedStoreIds([]);
+      setMembers([]);
+    } else {
+      setSelectedPermKeys(initialData?.permissionKeys || []);
+      setSelectedStoreIds((initialData?.documentStores || []).map((s) => s.id));
+    }
+
+    if ((mode === 'update' || mode === 'members' || mode === 'info') && initialData?.id) {
+      axiosClient.get(`/groups/${initialData.id}`)
+        .then((res) => {
+          const groupData = res.data || res;
+          const membersData = groupData.members || [];
+          setMembers(membersData.map((u) => ({
+            id: u.id,
+            name: u.full_name || u.email,
+            avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(u.full_name || u.email)}&background=random`
+          })));
+          if (Array.isArray(groupData.permissionKeys)) {
+            setSelectedPermKeys(groupData.permissionKeys);
+          }
+          if (Array.isArray(groupData.documentStores)) {
+            setSelectedStoreIds(groupData.documentStores.map((s) => s.id));
+          }
+        })
+        .catch((err) => console.error('Error fetching group details:', err));
     }
   }, [isOpen, initialData, mode]);
 
   useEffect(() => {
-    if (isOpen) {
-      const fetchUsers = async () => {
-        try {
-          const res = await axiosClient.get('/users');
-          setAllUsers(Array.isArray(res) ? res : (res.data || []));
-        } catch (error) {
-          console.error('Error fetching user list:', error);
-        }
-      };
-      fetchUsers();
+    if (!isOpen) return;
+
+    axiosClient.get('/users')
+      .then((res) => setAllUsers(Array.isArray(res) ? res : (res.data || [])))
+      .catch((err) => console.error('Error fetching user list:', err));
+
+    if (canAttachStores && (mode === 'create' || mode === 'update')) {
+      axiosClient.get('/document-stores')
+        .then((res) => setAvailableStores(res.data || []))
+        .catch(() => setAvailableStores([]));
     }
-  }, [isOpen]);
+  }, [isOpen, canAttachStores, mode]);
 
   if (!isOpen) return null;
 
-  const filteredUsers = allUsers.filter(u => {
+  const filteredUsers = allUsers.filter((u) => {
     const term = searchQuery.toLowerCase();
     const match = (u.full_name?.toLowerCase().includes(term) || u.email?.toLowerCase().includes(term));
-    const notSelected = !members.some(m => m.id === u.id);
+    const notSelected = !members.some((m) => m.id === u.id);
     return match && notSelected;
   });
 
-  const handleSelectUser = (user) => {
-    setMembers([...members, { 
-      id: user.id, 
-      name: user.full_name || user.email, 
-      avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(user.full_name || user.email)}&background=random` 
+  const handleSelectUser = (u) => {
+    setMembers([...members, {
+      id: u.id,
+      name: u.full_name || u.email,
+      avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(u.full_name || u.email)}&background=random`
     }]);
     setSearchQuery('');
     setShowSuggestions(false);
   };
 
-  const handleTogglePermission = (key) => {
-    if (user?.role !== 'Admin' && key === 'read' && permissions.read) {
-      setFormError(t('groupFormModal.alertReadRequired'));
-      return;
-    }
-    setFormError('');
-    setPermissions(prev => ({ ...prev, [key]: !prev[key] }));
-  };
-
   const handleRemoveMember = (id) => {
-    if (user?.role !== 'Admin' && id === user?.id) {
+    if (!isAdmin && id === user?.id) {
       setFormError(t('groupFormModal.alertSelfRemove'));
       return;
     }
     setFormError('');
-    setMembers(members.filter(m => m.id !== id));
+    setMembers(members.filter((m) => m.id !== id));
+  };
+
+  const togglePermKey = (key) => {
+    setSelectedPermKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const applyPreset = (presetKeys) => {
+    setSelectedPermKeys([...presetKeys]);
+  };
+
+  const toggleStoreId = (storeId) => {
+    setSelectedStoreIds((prev) =>
+      prev.includes(storeId) ? prev.filter((id) => id !== storeId) : [...prev, storeId]
+    );
   };
 
   const handleSubmit = async () => {
@@ -130,22 +182,24 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
       setFormError(t('groupFormModal.alertNoName'));
       return;
     }
-    
+
     setIsSubmitting(true);
     try {
       if (mode === 'members') {
-        await onSave({
-          userIds: members.map(m => m.id)
-        });
+        await onSave({ userIds: members.map((m) => m.id) });
+      } else if (mode === 'info') {
+        await onSave({ name: groupName, description });
       } else {
-        await onSave({
+        const payload = {
           name: groupName,
-          description: description,
-          entityType: entityType,
-          userIds: members.map(m => m.id),
-          permissions: permissions
-        });
+          description,
+          permissionKeys: selectedPermKeys,
+          ...(mode === 'create' && { userIds: members.map((m) => m.id) }),
+          ...(canAttachStores && { documentStoreIds: selectedStoreIds })
+        };
+        await onSave(payload);
       }
+      window.dispatchEvent(new CustomEvent('groups-updated'));
     } catch (error) {
       console.error('Error saving modal:', error);
       setFormError(error.response?.data?.message || t('groupManagement.saveError'));
@@ -156,188 +210,272 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 font-sans">
-      
-      <div className="bg-white dark:bg-[#131417] border border-gray-200 dark:border-[#26272b] rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-        
-        <div className="p-8 pb-6 relative shrink-0">
-          <button 
+      <div className="bg-white dark:bg-[#131417] border border-gray-200 dark:border-[#26272b] rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        {/* Header */}
+        <div className="p-6 pb-4 relative shrink-0 border-b border-gray-100 dark:border-[#222328]">
+          <button
             onClick={onClose}
-            className="absolute top-6 right-6 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors"
+            className="absolute top-5 right-5 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors"
           >
-            <X size={24} />
+            <X size={22} />
           </button>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-1">
             {mode === 'create' ? t('groupFormModal.createTitle') : mode === 'members' ? t('groupFormModal.membersTitle') : mode === 'info' ? t('groupFormModal.infoTitle') : t('groupFormModal.updateTitle')}
           </h2>
-          <p className="text-gray-500 dark:text-gray-400 text-sm">
-            {mode === 'create' 
-              ? t('groupFormModal.createDesc') 
+          <p className="text-gray-500 dark:text-gray-400 text-xs">
+            {mode === 'create'
+              ? t('groupRbac.createSubDesc')
               : mode === 'members'
                 ? t('groupFormModal.membersDesc')
                 : mode === 'info'
                   ? t('groupFormModal.infoDesc')
-                  : t('groupFormModal.updateDesc')}
+                  : t('groupRbac.updateSubDesc')}
           </p>
         </div>
 
-        <div className="px-8 pb-8 overflow-y-auto flex-1 space-y-8 custom-scrollbar">
-          
+        {/* Body */}
+        <div className="p-6 overflow-y-auto flex-1 space-y-6 custom-scrollbar">
+          {/* Info-only mode */}
           {mode === 'info' && (
-            <section>
-              <div className="space-y-4">
+            <section className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">{t('groupFormModal.groupNameLabel')}</label>
+                <input
+                  type="text"
+                  value={groupName}
+                  readOnly
+                  className="w-full bg-gray-50 dark:bg-[#1e1f24] border border-gray-300 dark:border-[#26272b] rounded-xl px-4 py-2.5 text-sm text-gray-500 cursor-not-allowed"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">{t('groupFormModal.descriptionLabel')}</label>
+                <textarea
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  readOnly={!canUpdate}
+                  rows={4}
+                  placeholder={t('groupFormModal.descriptionPlaceholder')}
+                  className="w-full bg-white dark:bg-[#1e1f24] border border-gray-300 dark:border-[#26272b] focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none resize-none"
+                />
+              </div>
+            </section>
+          )}
+
+          {/* Create / Update: Identity */}
+          {mode !== 'members' && mode !== 'info' && (
+            <section className="space-y-3">
+              <h3 className="text-[11px] font-bold text-blue-500 tracking-wider uppercase">{t('groupRbac.step1Title')}</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2">{t('groupFormModal.groupNameLabel')}</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    {t('groupFormModal.groupNameLabel')} <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
                     value={groupName}
-                    readOnly
-                    className="w-full bg-gray-50 dark:bg-[#1e1f24] border border-gray-300 dark:border-[#26272b] rounded-xl px-4 py-3 text-sm text-gray-500 dark:text-gray-400 outline-none transition-colors cursor-not-allowed"
+                    onChange={(e) => { setGroupName(e.target.value); setFormError(''); }}
+                    placeholder={t('groupRbac.namePlaceholder')}
+                    className={`w-full bg-white dark:bg-[#1e1f24] border ${formError && !groupName.trim() ? 'border-red-500' : 'border-gray-300 dark:border-[#2d2e35] focus:border-blue-500'} rounded-xl px-3.5 py-2.5 text-sm text-gray-900 dark:text-white outline-none`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2">{t('groupFormModal.descriptionLabel')}</label>
-                  <textarea 
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    {t('groupFormModal.descriptionLabel')}
+                  </label>
+                  <input
+                    type="text"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    readOnly={!canUpdate}
-                    rows={4}
-                    placeholder={t('groupFormModal.descriptionPlaceholder')}
-                    className={`w-full bg-white dark:bg-[#1e1f24] border border-gray-300 dark:border-transparent focus:border-[#3b82f6] rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white outline-none transition-colors resize-none ${
-                      !canUpdate && 'bg-gray-50 dark:bg-[#1e1f24] !border-gray-300 dark:!border-[#26272b] text-gray-500 dark:text-gray-400 cursor-not-allowed'
-                    }`}
+                    placeholder={t('groupRbac.descPlaceholder')}
+                    className="w-full bg-white dark:bg-[#1e1f24] border border-gray-300 dark:border-[#2d2e35] focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-gray-900 dark:text-white outline-none"
                   />
                 </div>
               </div>
             </section>
           )}
-          
+
+          {/* Create / Update: Quick Presets + 3 Clean Permission Blocks */}
           {mode !== 'members' && mode !== 'info' && (
-          <section>
-            <h3 className="text-[10px] font-bold text-blue-400 tracking-[0.2em] uppercase mb-4">{t('groupFormModal.identity')}</h3>
-            <div className="grid grid-cols-2 gap-6">
-              <div className="col-span-2 md:col-span-1">
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                  {t('groupFormModal.groupNameLabel')} <span className="text-red-500">*</span>
-                </label>
-                <input 
-                  type="text" 
-                  value={groupName}
-                  onChange={(e) => { setGroupName(e.target.value); setFormError(''); }}
-                  placeholder={mode === 'create' ? t('groupFormModal.groupNamePlaceholder') : ""}
-                  className={`w-full bg-white dark:bg-[#1e1f24] border ${formError && !groupName.trim() ? 'border-red-500' : 'border-gray-300 dark:border-transparent focus:border-[#3b82f6]'} rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none transition-colors`}
-                />
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[11px] font-bold text-blue-500 tracking-wider uppercase flex items-center gap-1.5">
+                  <Shield size={13} /> {t('groupRbac.step2Title')}
+                </h3>
+                <span className="text-[11px] text-gray-500">{t('groupRbac.step2Hint')}</span>
               </div>
 
-              <div className="col-span-2 md:col-span-1">
-                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2">{t('groupFormModal.targetEntity')}</label>
-                <div className="flex bg-gray-50 dark:bg-[#1a1b20] p-1 rounded-xl border border-gray-200 dark:border-[#26272b]">
-                  <button 
-                    onClick={() => setEntityType('users')}
-                    className={`flex-1 py-2 text-sm font-medium rounded-lg transition-all ${
-                      entityType === 'users' 
-                        ? 'bg-blue-50 dark:bg-[#1e2b4d] text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30 shadow-sm' 
-                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
-                    }`}
-                  >
-                    {t('groupFormModal.users')}
-                  </button>
-                  <button 
-                    onClick={() => setEntityType('groups')}
-                    className={`flex-1 py-2 text-sm font-medium rounded-lg transition-all ${
-                      entityType === 'groups' 
-                        ? 'bg-blue-50 dark:bg-[#1e2b4d] text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30 shadow-sm' 
-                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
-                    }`}
-                  >
-                    {t('groupFormModal.groups')}
-                  </button>
+              {/* Quick Presets */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {PRESETS.map((preset) => {
+                  const isExact =
+                    preset.keys.length === selectedPermKeys.length &&
+                    preset.keys.every((k) => selectedPermKeys.includes(k));
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyPreset(preset.keys)}
+                      className={`text-left p-3 rounded-xl border transition-all ${
+                        isExact
+                          ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-500/10'
+                          : 'border-gray-200 dark:border-[#2a2b32] bg-gray-50/60 dark:bg-[#1a1b20] hover:border-blue-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-gray-900 dark:text-white">
+                        <Sparkles size={13} className={isExact ? 'text-emerald-500' : 'text-blue-500'} />
+                        {t(preset.labelKey)}
+                      </div>
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-snug">{t(preset.descKey)}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Block A: Internal Chatbot & Document Store (RAG) */}
+              <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/20 bg-emerald-50/20 dark:bg-emerald-500/5 p-4 space-y-2.5">
+                <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                  <Database size={14} /> {t('groupRbac.ragBlockTitle')}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {RAG_PERMISSIONS.map((perm) => {
+                    const checked = selectedPermKeys.includes(perm.key);
+                    return (
+                      <label
+                        key={perm.key}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                          checked
+                            ? 'border-emerald-400/70 bg-white dark:bg-[#18191e]'
+                            : 'border-transparent bg-white/60 dark:bg-[#18191e]/60 hover:bg-white dark:hover:bg-[#18191e]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePermKey(perm.key)}
+                          className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-0 cursor-pointer"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-gray-900 dark:text-gray-100">{t(perm.labelKey)}</div>
+                          <div className="text-[11px] text-gray-500 leading-snug">{t(perm.descKey)}</div>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
-            </div>
-          </section>
+
+              {/* Block B & C: User Management & Group Management (Independent!) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-gray-200 dark:border-[#2a2b32] bg-gray-50/50 dark:bg-[#1a1b20] p-4 space-y-3">
+                  <div className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                    <Users size={14} className="text-blue-500" /> {t('groupRbac.userBlockTitle')}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {USER_CRUD.map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer bg-white dark:bg-[#131417] px-3 py-2 rounded-lg border border-gray-200/80 dark:border-[#2a2b32]">
+                        <input
+                          type="checkbox"
+                          checked={selectedPermKeys.includes(item.key)}
+                          onChange={() => togglePermKey(item.key)}
+                          className="w-4 h-4 rounded text-blue-600 focus:ring-0 cursor-pointer"
+                        />
+                        <span>{t(item.labelKey)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-gray-200 dark:border-[#2a2b32] bg-gray-50/50 dark:bg-[#1a1b20] p-4 space-y-3">
+                  <div className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                    <Building2 size={14} className="text-purple-500" /> {t('groupRbac.groupBlockTitle')}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {GROUP_CRUD.map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer bg-white dark:bg-[#131417] px-3 py-2 rounded-lg border border-gray-200/80 dark:border-[#2a2b32]">
+                        <input
+                          type="checkbox"
+                          checked={selectedPermKeys.includes(item.key)}
+                          onChange={() => togglePermKey(item.key)}
+                          className="w-4 h-4 rounded text-purple-600 focus:ring-0 cursor-pointer"
+                        />
+                        <span>{t(item.labelKey)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
           )}
 
-          {mode !== 'members' && mode !== 'info' && (
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-[10px] font-bold text-blue-400 tracking-[0.2em] uppercase">{t('groupFormModal.rbacMatrix')}</h3>
-              <span className="text-xs italic text-gray-500">{t('groupFormModal.rbacDesc')}</span>
-            </div>
-            
-            <div className="bg-white dark:bg-[#1a1b20] border border-gray-200 dark:border-[#26272b] rounded-xl overflow-hidden">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-gray-200 dark:border-[#26272b]">
-                    <th className="py-4 px-6 text-xs font-semibold text-gray-700 dark:text-gray-300">{t('groupFormModal.action')}</th>
-                    <th className="py-4 px-6 text-xs font-semibold text-gray-700 dark:text-gray-300">{t('groupFormModal.description')}</th>
-                    <th className="py-4 px-6 text-xs font-semibold text-gray-700 dark:text-gray-300 text-center">{t('groupFormModal.grant')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-[#26272b]">
-                  <tr className="hover:bg-gray-50 dark:hover:bg-[#1e1f25] transition-colors">
-                    <td className="py-4 px-6 text-sm text-gray-900 dark:text-gray-200">{t('groupFormModal.actionCreate')}</td>
-                    <td className="py-4 px-6 text-sm text-gray-500">{t('groupFormModal.permCreateDesc')}</td>
-                    <td className="py-4 px-6 text-center">
-                      <input type="checkbox" checked={permissions.create} onChange={() => handleTogglePermission('create')} className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#2a2b30] text-blue-500 focus:ring-0 cursor-pointer" />
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-gray-50 dark:hover:bg-[#1e1f25] transition-colors">
-                    <td className="py-4 px-6 text-sm text-gray-900 dark:text-gray-200">{t('groupFormModal.actionRead')}</td>
-                    <td className="py-4 px-6 text-sm text-gray-500">{t('groupFormModal.permReadDesc')}</td>
-                    <td className="py-4 px-6 text-center">
-                      <input 
-                        type="checkbox" 
-                        checked={permissions.read} 
-                        onChange={() => handleTogglePermission('read')} 
-                        disabled={user?.role !== 'Admin' && permissions.read}
-                        title={user?.role !== 'Admin' && permissions.read ? t('groupFormModal.readRequiredTitle') : ""}
-                        className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#2a2b30] text-blue-500 focus:ring-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" 
-                      />
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-gray-50 dark:hover:bg-[#1e1f25] transition-colors">
-                    <td className="py-4 px-6 text-sm text-gray-900 dark:text-gray-200">{t('groupFormModal.actionUpdate')}</td>
-                    <td className="py-4 px-6 text-sm text-gray-500">{t('groupFormModal.permUpdateDesc')}</td>
-                    <td className="py-4 px-6 text-center">
-                      <input type="checkbox" checked={permissions.update} onChange={() => handleTogglePermission('update')} className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#2a2b30] text-blue-500 focus:ring-0 cursor-pointer" />
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-gray-50 dark:hover:bg-[#1e1f25] transition-colors">
-                    <td className="py-4 px-6 text-sm text-gray-900 dark:text-gray-200">{t('groupFormModal.actionDelete')}</td>
-                    <td className="py-4 px-6 text-sm text-gray-500">{t('groupFormModal.permDeleteDesc')}</td>
-                    <td className="py-4 px-6 text-center">
-                      <input type="checkbox" checked={permissions.delete} onChange={() => handleTogglePermission('delete')} className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#2a2b30] text-blue-500 focus:ring-0 cursor-pointer" />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-          )}
+          {/* Create / Update: Attach Document Stores directly */}
+          {mode !== 'members' && mode !== 'info' && canAttachStores && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-bold text-emerald-500 tracking-wider uppercase flex items-center gap-1.5">
+                  <Database size={13} /> {t('groupRbac.step3Title')}
+                </h3>
+                <span className="text-[11px] text-gray-500">{t('groupRbac.selectedStoresCount', { count: selectedStoreIds.length })}</span>
+              </div>
 
-          {mode !== 'update' && mode !== 'info' && (
-            <section>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-[10px] font-bold text-blue-400 tracking-[0.2em] uppercase">{t('groupFormModal.membersManagement')}</h3>
-              {mode === 'members' && members.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setMembers(members.filter(m => m.id === user?.id && user?.role !== 'Admin'))}
-                  className="text-xs text-red-500 hover:text-red-600 font-semibold transition-colors"
-                >
-                  {t('groupFormModal.removeAllMembers')}
-                </button>
+              {availableStores.length === 0 ? (
+                <div className="text-xs text-gray-500 bg-gray-50 dark:bg-[#1a1b20] border border-dashed border-gray-300 dark:border-[#2e2f36] rounded-xl p-3.5">
+                  {t('groupRbac.noStoresHint')}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                  {availableStores.map((store) => {
+                    const checked = selectedStoreIds.includes(store.id);
+                    return (
+                      <div
+                        key={store.id}
+                        onClick={() => toggleStoreId(store.id)}
+                        className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
+                          checked
+                            ? 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-500/10'
+                            : 'border-gray-200 dark:border-[#2a2b32] bg-white dark:bg-[#1a1b20] hover:border-emerald-400'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${checked ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 dark:border-gray-600'}`}>
+                            {checked && <Check size={11} />}
+                          </div>
+                          <span className="text-xs font-semibold text-gray-900 dark:text-white truncate">{store.name}</span>
+                        </div>
+                        <StatusBadge status={store.status} />
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-            </div>
-              
-              <div className="relative mb-4" ref={dropdownRef}>
-                <div 
-                  className="flex items-center gap-3 bg-white dark:bg-[#1e1f24] border border-gray-300 dark:border-[#26272b] rounded-xl px-4 py-3 cursor-pointer"
+            </section>
+          )}
+
+          {/* Members Management (Create & Members mode) */}
+          {mode !== 'update' && mode !== 'info' && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-bold text-blue-500 tracking-wider uppercase">
+                  {mode === 'create' ? t('groupRbac.step4Title') : t('groupFormModal.membersManagement')}
+                </h3>
+                {mode === 'members' && members.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMembers(members.filter((m) => m.id === user?.id && !isAdmin))}
+                    className="text-xs text-red-500 hover:text-red-600 font-semibold transition-colors"
+                  >
+                    {t('groupFormModal.removeAllMembers')}
+                  </button>
+                )}
+              </div>
+
+              <div className="relative" ref={dropdownRef}>
+                <div
+                  className="flex items-center gap-3 bg-white dark:bg-[#1e1f24] border border-gray-300 dark:border-[#26272b] rounded-xl px-4 py-2.5 cursor-pointer"
                   onClick={() => setShowSuggestions(!showSuggestions)}
                 >
-                  <UserPlus size={18} className="text-gray-500 shrink-0" />
-                  <input 
-                    type="text" 
+                  <UserPlus size={17} className="text-gray-500 shrink-0" />
+                  <input
+                    type="text"
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
@@ -345,23 +483,19 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
                     }}
                     onClick={(e) => e.stopPropagation()}
                     onFocus={() => setShowSuggestions(true)}
-                    placeholder={t('groupFormModal.searchPlaceholder')} 
-                    className="flex-1 bg-transparent text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none cursor-text"
+                    placeholder={t('groupFormModal.searchPlaceholder')}
+                    className="flex-1 bg-transparent text-sm text-gray-900 dark:text-white placeholder-gray-400 outline-none cursor-text"
                   />
-                  {showSuggestions ? (
-                    <ChevronUp size={18} className="text-gray-500 shrink-0" />
-                  ) : (
-                    <ChevronDown size={18} className="text-gray-500 shrink-0" />
-                  )}
+                  {showSuggestions ? <ChevronUp size={17} className="text-gray-500" /> : <ChevronDown size={17} className="text-gray-500" />}
                 </div>
 
                 {showSuggestions && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-[#1e1f24] border border-gray-200 dark:border-[#26272b] rounded-xl shadow-2xl max-h-48 overflow-y-auto z-10 custom-scrollbar">
+                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-[#1e1f24] border border-gray-200 dark:border-[#26272b] rounded-xl shadow-2xl max-h-44 overflow-y-auto z-10 custom-scrollbar">
                     {filteredUsers.length > 0 ? (
-                      filteredUsers.map(user => (
-                        <div key={user.id} onClick={() => handleSelectUser(user)} className="flex flex-col px-4 py-2 hover:bg-gray-50 dark:hover:bg-[#2a2b30] cursor-pointer border-b border-gray-100 dark:border-[#26272b] last:border-0 transition-colors">
-                          <span className="text-sm font-medium text-gray-900 dark:text-gray-200">{user.full_name || t('groupFormModal.noName')}</span>
-                          <span className="text-xs text-gray-500">{user.email}</span>
+                      filteredUsers.map((u) => (
+                        <div key={u.id} onClick={() => handleSelectUser(u)} className="flex flex-col px-4 py-2 hover:bg-gray-50 dark:hover:bg-[#2a2b30] cursor-pointer border-b border-gray-100 dark:border-[#26272b] last:border-0">
+                          <span className="text-sm font-medium text-gray-900 dark:text-gray-200">{u.full_name || t('groupFormModal.noName')}</span>
+                          <span className="text-xs text-gray-500">{u.email}</span>
                         </div>
                       ))
                     ) : (
@@ -372,9 +506,9 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {members.map(member => {
+                {members.map((member) => {
                   const isCurrentUser = member.id === user?.id;
-                  const canRemove = user?.role === 'Admin' || !isCurrentUser;
+                  const canRemove = isAdmin || !isCurrentUser;
                   return (
                     <div key={member.id} className="flex items-center gap-2 bg-blue-50 dark:bg-[#1a233a] border border-blue-200 dark:border-[#2a3b63] rounded-full pl-1 pr-3 py-1">
                       <img src={member.avatar} alt="avatar" className="w-5 h-5 rounded-full object-cover" />
@@ -392,31 +526,32 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
               </div>
             </section>
           )}
-
         </div>
 
-        <div className="px-8 pb-4">
-          {formError && <p className="text-red-500 text-sm font-medium">{formError}</p>}
-        </div>
+        {formError && (
+          <div className="px-6 pb-3">
+            <p className="text-red-500 text-sm font-medium">{formError}</p>
+          </div>
+        )}
 
-        <div className="p-6 border-t border-gray-200 dark:border-[#26272b] flex items-center justify-end gap-4 shrink-0 bg-gray-50 dark:bg-[#131417]">
-          <button 
+        {/* Footer */}
+        <div className="p-5 border-t border-gray-200 dark:border-[#26272b] flex items-center justify-end gap-3 shrink-0 bg-gray-50 dark:bg-[#131417]">
+          <button
             onClick={onClose}
-            className="text-sm font-semibold text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors px-4 py-2"
+            className="text-sm font-semibold text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white px-4 py-2"
           >
             {mode === 'info' && !canUpdate ? t('userFormModal.close') : t('groupFormModal.cancel')}
           </button>
           {(mode !== 'info' || canUpdate) && (
-            <button 
+            <button
               onClick={handleSubmit}
               disabled={isSubmitting}
-              className="bg-[#b5d6ff] hover:bg-[#9cc4f5] text-[#0b1c3f] px-6 py-2.5 rounded-full text-sm font-bold shadow-lg shadow-blue-900/20 transition-all disabled:opacity-50"
+              className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-xl text-sm font-bold shadow-md transition-all disabled:opacity-50"
             >
               {isSubmitting ? t('groupFormModal.saving') : (mode === 'create' ? t('groupFormModal.btnCreate') : mode === 'members' ? t('groupFormModal.btnUpdateMembers') : mode === 'info' ? t('groupFormModal.btnUpdateInfo') : t('groupFormModal.btnUpdate'))}
             </button>
           )}
         </div>
-
       </div>
     </div>
   );

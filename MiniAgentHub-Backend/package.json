@@ -27,6 +27,7 @@
     "form-data": "^4.0.5",
     "fs": "^0.0.1-security",
     "groq-sdk": "^1.2.0",
+    "helmet": "^9.0.0",
     "i18next": "^26.3.4",
     "i18next-fs-backend": "^2.6.6",
     "i18next-http-middleware": "^3.9.7",
@@ -39,8 +40,10 @@
     "pdf-parse-new": "^2.1.0",
     "pg": "^8.20.0",
     "pg-hstore": "^2.3.4",
+    "qrcode": "^1.5.4",
     "rate-limit-redis": "^5.0.0",
     "sequelize": "^6.37.8",
+    "speakeasy": "^2.0.0",
     "tesseract.js": "^7.0.0",
     "xlsx": "^0.18.5"
   },

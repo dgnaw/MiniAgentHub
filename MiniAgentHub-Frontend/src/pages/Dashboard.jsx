@@ -1,12 +1,14 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Sidebar from '../components/layout/Sidebar';
-import { Sparkles, Code, AlertCircle, X, Paperclip, ArrowDown } from 'lucide-react';
+import { Sparkles, Code, AlertCircle, X, Paperclip, ArrowDown, Database, Building2 } from 'lucide-react';
 import useThemeStore from '../store/themeStore';
 import useAuthStore from '../store/authStore';
+import useChatModeStore from '../store/chatModeStore';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import AiMessage from '../components/chat/AiMessage';
 import ApiKeyModal from '../components/modals/ApiKeyModal';
+import GroupDocumentStoresModal from '../components/modals/GroupDocumentStoresModal';
 import ModelSelector from '../components/chat/ModelSelector';
 import ChatInput from '../components/chat/ChatInput';
 import UserMessage from '../components/chat/UserMessage';
@@ -17,35 +19,68 @@ import DocumentViewerPanel from '../components/chat/DocumentViewerPanel';
 const Dashboard = () => {
   useThemeStore();
   const user = useAuthStore((state) => state.user);
+  const permissions = useAuthStore((state) => state.permissions) || [];
+  const canManageGroupStores = user?.role === 'Admin' || permissions.includes('DOCSTORE_CREATE') || permissions.includes('DOCSTORE_UPDATE') || permissions.includes('GROUP_U');
   const { t } = useTranslation();
   const { id: sessionId } = useParams();
 
+  const MODEL_DESC_KEY_MAP = useMemo(() => ({
+    'gemini:gemini-flash-latest': 'modelDescs.gemini_flash_latest',
+    'gemini:gemini-flash-lite-latest': 'modelDescs.gemini_flash_lite_latest',
+    'gemini:gemini-3.1-flash-lite': 'modelDescs.gemini_31_flash_lite',
+    'gemini:gemma-4-31b-it': 'modelDescs.gemma_4_31b',
+    'openrouter:deepseek/deepseek-r1-0528:free': 'modelDescs.or_deepseek_r1',
+    'openrouter:google/gemma-3-27b-it:free': 'modelDescs.or_gemma_3_27b',
+    'openrouter:meta-llama/llama-3.3-70b-instruct:free': 'modelDescs.or_llama_33_70b',
+    'openrouter:qwen/qwen3-235b-a22b:free': 'modelDescs.or_qwen_3_235b',
+    'qwen/qwen3-32b': 'modelDescs.groq_qwen3_32b'
+  }), []);
+
   const defaultGroqModels = useMemo(() => [
-    { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B', desc: t('dashboard.modelLlama318b') },
     { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', desc: t('dashboard.modelLlama3370b') },
-    { id: 'llama3-70b-8192', name: 'Llama 3 70B', desc: t('dashboard.modelLlama370b') },
-    { id: 'deepseek-r1-distill-llama-70b', name: 'DeepSeek R1', desc: t('dashboard.modelDeepseek') },
-    { id: 'mixtral-8x7b-32768', name: 'Mixtral 8x7B', desc: t('dashboard.modelMixtral') },
-    { id: 'gemma2-9b-it', name: 'Gemma 2 9B', desc: t('dashboard.modelGemma') }
+    { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B', desc: t('dashboard.modelLlama318b') },
+    { id: 'qwen/qwen3-32b', name: 'Qwen 3 32B', desc: t('modelDescs.groq_qwen3_32b') }
   ], [t]);
 
-  const [selectedModel, setSelectedModel] = useState('llama-3.1-8b-instant');
-  const [groqModels, setGroqModels] = useState(defaultGroqModels);
+  const defaultGeminiModels = useMemo(() => [
+    { id: 'gemini:gemini-flash-latest', name: 'Gemini Flash Latest', desc: t('modelDescs.gemini_flash_latest') },
+    { id: 'gemini:gemini-flash-lite-latest', name: 'Gemini Flash-Lite Latest', desc: t('modelDescs.gemini_flash_lite_latest') },
+    { id: 'gemini:gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', desc: t('modelDescs.gemini_31_flash_lite') },
+    { id: 'gemini:gemma-4-31b-it', name: 'Gemma 4 31B IT', desc: t('modelDescs.gemma_4_31b') }
+  ], [t]);
 
-  const displayGroqModels = useMemo(() => {
-    return groqModels.map(m => {
-      const def = defaultGroqModels.find(d => d.id === m.id);
-      if (def) {
-        return { ...m, desc: def.desc };
-      }
-      
+  const defaultOpenRouterModels = useMemo(() => [
+    { id: 'openrouter:deepseek/deepseek-r1-0528:free', name: 'DeepSeek R1 (Free)', desc: t('modelDescs.or_deepseek_r1') },
+    { id: 'openrouter:google/gemma-3-27b-it:free', name: 'Gemma 3 27B (Free)', desc: t('modelDescs.or_gemma_3_27b') },
+    { id: 'openrouter:meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B (Free)', desc: t('modelDescs.or_llama_33_70b') },
+    { id: 'openrouter:qwen/qwen3-235b-a22b:free', name: 'Qwen 3 235B (Free)', desc: t('modelDescs.or_qwen_3_235b') }
+  ], [t]);
+
+  const { chatType, activeGroup } = useChatModeStore();
+  const [selectedModel, setSelectedModel] = useState('gemini:gemini-flash-latest');
+  const [groqModels, setGroqModels] = useState(defaultGroqModels);
+  const [geminiModels, setGeminiModels] = useState(defaultGeminiModels);
+  const [openrouterModels, setOpenrouterModels] = useState(defaultOpenRouterModels);
+  const [isDocModalOpen, setIsDocModalOpen] = useState(false);
+
+  const localizeModels = (models, fallbackDefaults = []) =>
+    models.map((m) => {
+      const mappedKey = MODEL_DESC_KEY_MAP[m.id];
+      if (mappedKey) return { ...m, desc: t(mappedKey) };
+
+      const def = fallbackDefaults.find((d) => d.id === m.id);
+      if (def) return { ...m, desc: def.desc };
+
       if (m.desc && m.desc.includes('Cung cấp bởi')) {
-         const provider = m.desc.replace('Cung cấp bởi ', '');
-         return { ...m, desc: t('dashboard.providedBy', { provider }) };
+        const provider = m.desc.replace('Cung cấp bởi ', '');
+        return { ...m, desc: t('dashboard.providedBy', { provider }) };
       }
       return m;
     });
-  }, [groqModels, defaultGroqModels, t]);
+
+  const displayGroqModels = useMemo(() => localizeModels(groqModels, defaultGroqModels), [groqModels, defaultGroqModels, t]);
+  const displayGeminiModels = useMemo(() => localizeModels(geminiModels, defaultGeminiModels), [geminiModels, defaultGeminiModels, t]);
+  const displayOpenRouterModels = useMemo(() => localizeModels(openrouterModels, defaultOpenRouterModels), [openrouterModels, defaultOpenRouterModels, t]);
   const [apiKeyChanged, setApiKeyChanged] = useState(0);
   const [apiKeyModalConfig, setApiKeyModalConfig] = useState({ isOpen: false, type: 'groq' });
   const [showModelDropdown, setShowModelDropdown] = useState(false);
@@ -66,7 +101,6 @@ const Dashboard = () => {
     selectedFiles, setSelectedFiles,
     editingIndex, setEditingIndex,
     editInput, setEditInput,
-    isFlowiseAvailable, setIsFlowiseAvailable,
     isApiKeyMissing, setIsApiKeyMissing,
     isDragging,
     textareaRef,
@@ -75,7 +109,17 @@ const Dashboard = () => {
     loadMoreMessages,
     handleSend, handleStop, handleKeyDown,
     handleDragOver, handleDragLeave, handleDrop, removeFile
-  } = useChatStream(sessionId, selectedModel, setSelectedModel, apiKeyChanged, setGroqModels);
+  } = useChatStream(
+    sessionId,
+    selectedModel,
+    setSelectedModel,
+    apiKeyChanged,
+    setGroqModels,
+    setGeminiModels,
+    setOpenrouterModels,
+    chatType,
+    activeGroup
+  );
 
   const openApiKeyModal = (type) => {
     setApiKeyModalConfig({ isOpen: true, type });
@@ -139,14 +183,39 @@ const Dashboard = () => {
       )}
 
       <main className="flex-1 flex flex-col relative overflow-hidden">
-        <header className="flex justify-end p-4 pt-16 lg:p-6 lg:pt-6 shrink-0 z-10">
+        <header className="flex items-center justify-between gap-3 p-4 pt-16 lg:p-6 lg:pt-6 shrink-0 z-10">
+          <div className="flex items-center gap-2 min-w-0">
+            {chatType === 'internal' && activeGroup ? (
+              <>
+                <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-sm font-semibold truncate">
+                  <Building2 size={15} className="shrink-0" />
+                  <span className="truncate">{t('ragNav.internalBadge', { name: activeGroup.name })}</span>
+                </div>
+                {canManageGroupStores && (
+                  <button
+                    onClick={() => setIsDocModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] hover:bg-gray-100 dark:hover:bg-[#2a2b30] text-gray-700 dark:text-gray-200 text-sm font-medium transition-colors shadow-sm dark:shadow-none shrink-0"
+                  >
+                    <Database size={15} className="text-emerald-500" />
+                    <span>{t('ragNav.storesCount', { count: activeGroup.indexed_doc_count || 0 })}</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/20 text-blue-700 dark:text-blue-400 text-xs font-semibold">
+                {t('ragNav.personalChat')}
+              </div>
+            )}
+          </div>
+
           <ModelSelector
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
             groqModels={displayGroqModels}
+            geminiModels={displayGeminiModels}
+            openrouterModels={displayOpenRouterModels}
             showModelDropdown={showModelDropdown}
             setShowModelDropdown={setShowModelDropdown}
-            isFlowiseAvailable={isFlowiseAvailable}
             openApiKeyModal={openApiKeyModal}
           />
         </header>
@@ -154,10 +223,32 @@ const Dashboard = () => {
         {messages.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-start md:justify-center pt-10 md:pt-0 px-6 md:px-8 pb-48 md:pb-32 overflow-y-auto">
             <div className="text-center mb-8 md:mb-12 px-4 md:px-0">
-              <h2 className="text-3xl md:text-5xl font-bold mb-3 md:mb-4 text-blue-600 dark:text-[#d1e5fb]">
-                {t('dashboard.greeting', { name: user?.full_name || 'User' })}
-              </h2>
-              <p className="text-gray-500 dark:text-gray-400 text-lg">{t('dashboard.subtitle')}</p>
+              {chatType === 'internal' && activeGroup ? (
+                <>
+                  <h2 className="text-3xl md:text-4xl font-bold mb-3 md:mb-4 text-emerald-600 dark:text-emerald-400">
+                    {t('ragNav.ragTitle', { name: activeGroup.name })}
+                  </h2>
+                  <p className="text-gray-500 dark:text-gray-400 text-base md:text-lg max-w-xl mx-auto">
+                    {t('ragNav.ragSubtitle', { count: activeGroup.indexed_doc_count || 0 })}
+                  </p>
+                  {canManageGroupStores && (
+                    <button
+                      onClick={() => setIsDocModalOpen(true)}
+                      className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium shadow-md transition-colors"
+                    >
+                      <Database size={16} />
+                      {t('ragNav.attachStoresBtn')}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <h2 className="text-3xl md:text-5xl font-bold mb-3 md:mb-4 text-blue-600 dark:text-[#d1e5fb]">
+                    {t('dashboard.greeting', { name: user?.full_name || 'User' })}
+                  </h2>
+                  <p className="text-gray-500 dark:text-gray-400 text-lg">{t('dashboard.subtitle')}</p>
+                </>
+              )}
             </div>
             <div className="hidden md:grid md:grid-cols-2 gap-4 w-full max-w-3xl">
               <div
@@ -245,7 +336,7 @@ const Dashboard = () => {
                   <div className="max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-3.5 text-[15px] bg-white dark:bg-[#1e1f24] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#2a2b30] rounded-bl-sm flex items-center gap-3">
                     <Sparkles size={16} className="text-blue-500 animate-pulse" />
                     <span className="text-sm font-medium text-transparent bg-clip-text bg-gradient-to-r from-blue-500 to-purple-500 animate-pulse">
-                      {selectedModel === 'Data Analyst' ? t('dashboard.analyzing') : t('dashboard.thinking')}
+                      {chatType === 'internal' ? t('ragNav.queryingRag') : t('dashboard.thinking')}
                     </span>
                     <div className="flex items-center gap-1 ml-1 mt-1">
                       <span className="w-1.5 h-1.5 bg-blue-500/80 rounded-full animate-bounce"></span>
@@ -329,6 +420,13 @@ const Dashboard = () => {
         user={user}
         onClose={() => setApiKeyModalConfig({ isOpen: false, type: 'groq' })}
         onSuccess={() => setApiKeyChanged(prev => prev + 1)}
+      />
+
+      <GroupDocumentStoresModal
+        isOpen={isDocModalOpen}
+        group={activeGroup}
+        onClose={() => setIsDocModalOpen(false)}
+        onSaved={() => window.dispatchEvent(new CustomEvent('groups-updated'))}
       />
     </div>
   );

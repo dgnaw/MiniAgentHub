@@ -2,10 +2,10 @@ const aiService = require('../aiService');
 
 const groqStrategy = {
     generateStream: async function* (params) {
-        const { userId, currentSessionId, processedMessage, cleanBase64Images, model, customGroqKey, t } = params;
+        const { userId, currentSessionId, processedMessage, cleanBase64Images, model, customGroqKey, messagesOverride, t } = params;
     
     try {
-        const messagesForAI = await aiService.buildMessagesForAI(userId, currentSessionId, processedMessage, cleanBase64Images);
+        const messagesForAI = messagesOverride || await aiService.buildMessagesForAI(userId, currentSessionId, processedMessage, cleanBase64Images);
         const stream = await aiService.chatWithAIStream(messagesForAI, model, customGroqKey);
         
         for await (const chunk of stream) {

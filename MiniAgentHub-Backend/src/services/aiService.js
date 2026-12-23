@@ -197,7 +197,7 @@ const aiService = {
     processChatAttachment: async (files, message, cleanMessage, model) => {
         let processedMessage = cleanMessage || '';
         let messageToSave = message || '';
-        let flowiseUploads = [];
+        let geminiInlineUploads = [];
 
         let allExtractedTexts = '';
         try {
@@ -205,7 +205,7 @@ const aiService = {
                 const processFilterPromises = files.map(async (file) => {
                     let localBase64Data = null;
                     let fileExtractedText = '';
-                    let fileFlowiseUpload = null;
+                    let geminiInlineUpload = null;
                     let replacement = null;
 
                     const safeName = file.originalname.replace(/[\\]/g, '_');
@@ -240,12 +240,12 @@ const aiService = {
                     }
 
                     const aiFactory = require('./aiStrategies/aiFactory');
-                    const strategy = aiFactory.getChatStrategy(model);
+                    const strategy = aiFactory.getBaseLlmStrategy(model);
                     
                     if (strategy && strategy.processAttachment) {
                         const attachmentResult = await strategy.processAttachment(file, localBase64Data);
-                        if (attachmentResult.fileFlowiseUpload) {
-                            fileFlowiseUpload = attachmentResult.fileFlowiseUpload;
+                        if (attachmentResult.geminiInlineUpload) {
+                            geminiInlineUpload = attachmentResult.geminiInlineUpload;
                         }
                         if (attachmentResult.fileExtractedText) {
                             fileExtractedText = attachmentResult.fileExtractedText;
@@ -259,7 +259,7 @@ const aiService = {
                         }
                     }
 
-                    return { replacement, fileFlowiseUpload, fileExtractedText, mime: file.mimetype };
+                    return { replacement, geminiInlineUpload, fileExtractedText, mime: file.mimetype };
                 });
 
                 const results = await Promise.all(processFilterPromises);
@@ -268,8 +268,8 @@ const aiService = {
                     if (res.replacement) {
                         messageToSave = messageToSave.replace(res.replacement.from, res.replacement.to);
                     }
-                    if (res.fileFlowiseUpload) {
-                        flowiseUploads.push(res.fileFlowiseUpload);
+                    if (res.geminiInlineUpload) {
+                        geminiInlineUploads.push(res.geminiInlineUpload);
                     }
                     if (res.fileExtractedText) {
                         allExtractedTexts += res.fileExtractedText;
@@ -283,11 +283,6 @@ const aiService = {
                         truncatedText = truncatedText.substring(0, MAX_ATTACHMENT_CHARS) + '\n\n[Nội dung tài liệu đính kèm đã được cắt bớt để đảm bảo không vượt quá giới hạn Token per Minute của AI...]';
                     }
                     processedMessage = aiPrompts.ATTACHMENT_PROMPTS.OCR_CONTEXT(truncatedText, processedMessage);
-                }
-
-                if (model === "Data Analyst" && flowiseUploads.some(u => u.mime.startsWith('image/'))) {
-                    const visionPrompt = aiPrompts.ATTACHMENT_PROMPTS.VISION_REQUIREMENT;
-                    processedMessage = processedMessage + visionPrompt;
                 }
             }
         } catch (err) {
@@ -303,7 +298,7 @@ const aiService = {
             throw new AppError('ai.fileReadError', 'INTERNAL_ERROR');
         }
 
-        return { processedMessage, messageToSave, flowiseUploads };
+        return { processedMessage, messageToSave, geminiInlineUploads };
     },
 
     getAvailableModels: async (customKey) => {

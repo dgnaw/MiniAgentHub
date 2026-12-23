@@ -1,37 +1,26 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const speakeasy = require('speakeasy');
+const QRCode = require('qrcode');
 const AppError = require('../utils/AppError');
 
 const { User, Role, Group, Permission } = require('../models');
 const cacheHelper = require('../utils/cacheHelper');
 const { emailQueue } = require('../config/queue');
+const auditService = require('./auditService');
+const { encrypt, decrypt } = require('../utils/cryptoHelper');
 
-const loginUser = async (email, password) => {
-    const user = await User.findOne({ 
-        where: { email },
-        include: [{ model: Role, as: 'Role'}] 
-    });
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_MINUTES = 15;
 
-    if (!user) {
-        throw new AppError('auth.invalidCredentials', 'UNAUTHORIZED');
-    }
-
-    if (!user.is_active) {
-        throw new AppError('auth.accountLocked', 'FORBIDDEN');
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password_hash);
-    if (!isMatch) {
-        throw new AppError('auth.invalidCredentials', 'UNAUTHORIZED');
-    }
-
+const issueAuthSession = async (user) => {
     if (!process.env.JWT_SECRET) {
         console.error('Error: JWT_SECRET not configured in .env file');
         throw new AppError('server.configError', 'INTERNAL_ERROR');
     }
 
-    const roleName = user?.Role.name || 'User';
+    const roleName = user?.Role?.name || 'User';
 
     const payload = {
         id: user.id,
@@ -40,26 +29,26 @@ const loginUser = async (email, password) => {
         role_name: roleName
     };
 
-    const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1h' }); 
+    const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1h' });
     const refreshSecret = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
     const refreshToken = jwt.sign({ id: user.id }, refreshSecret, { expiresIn: '7d' });
 
     const salt = await bcrypt.genSalt(10);
     user.refresh_token = await bcrypt.hash(refreshToken, salt);
-    
+
     const [rolewithPerms, userWithGroups] = await Promise.all([
         Role.findByPk(user.role_id, {
-            include: [{model: Permission}]
+            include: [{ model: Permission }]
         }),
         User.findByPk(user.id, {
             include: [{
                 model: Group,
-                include: [{model: Permission}]
+                include: [{ model: Permission }]
             }]
         }),
         user.save()
     ]);
-    
+
     const rolePermissions = rolewithPerms?.Permissions?.map(p => p.permission_key) || [];
     const groupPermissions = userWithGroups?.Groups?.flatMap(g => g.Permissions?.map(p => p.permission_key) || []) || [];
     const permissions = [...new Set([...rolePermissions, ...groupPermissions])];
@@ -74,11 +63,215 @@ const loginUser = async (email, password) => {
             phone: user.phone,
             address: user.address,
             role: roleName,
-            role_id: user.role_id
+            role_id: user.role_id,
+            two_factor_enabled: Boolean(user.two_factor_enabled)
         },
         permissions,
         must_change_password: user.is_first_login
     };
+};
+
+const loginUser = async (email, password, req = null) => {
+    const user = await User.findOne({ 
+        where: { email },
+        include: [{ model: Role, as: 'Role'}] 
+    });
+
+    if (!user) {
+        await auditService.log({ req, userEmail: email, action: 'LOGIN_FAILED', targetType: 'User', status: 'FAILED', details: { reason: 'user_not_found' } });
+        throw new AppError('auth.invalidCredentials', 'UNAUTHORIZED');
+    }
+
+    if (!user.is_active) {
+        await auditService.log({ req, userId: user.id, userEmail: user.email, action: 'LOGIN_FAILED', targetType: 'User', targetId: user.id, status: 'FAILED', details: { reason: 'account_inactive' } });
+        throw new AppError('auth.accountLocked', 'FORBIDDEN');
+    }
+
+    if (user.locked_until && new Date(user.locked_until) > new Date()) {
+        const remainingMin = Math.ceil((new Date(user.locked_until) - new Date()) / 60000);
+        await auditService.log({ req, userId: user.id, userEmail: user.email, action: 'LOGIN_FAILED', targetType: 'User', targetId: user.id, status: 'FAILED', details: { reason: 'account_temp_locked', remainingMin } });
+        throw new AppError(`Tài khoản đang bị tạm khóa do nhập sai mật khẩu quá ${MAX_FAILED_LOGINS} lần. Vui lòng thử lại sau ${remainingMin} phút.`, 'FORBIDDEN');
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password_hash);
+    if (!isMatch) {
+        const nextFails = (user.failed_login_attempts || 0) + 1;
+        user.failed_login_attempts = nextFails;
+        if (nextFails >= MAX_FAILED_LOGINS) {
+            user.locked_until = new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000);
+            await user.save();
+            await auditService.log({ req, userId: user.id, userEmail: user.email, action: 'ACCOUNT_LOCKED', targetType: 'User', targetId: user.id, status: 'FAILED', details: { failedAttempts: nextFails, lockoutMinutes: LOCKOUT_MINUTES } });
+            throw new AppError(`Bạn đã nhập sai mật khẩu ${MAX_FAILED_LOGINS} lần liên tiếp. Tài khoản bị tạm khóa ${LOCKOUT_MINUTES} phút.`, 'FORBIDDEN');
+        }
+        await user.save();
+        await auditService.log({ req, userId: user.id, userEmail: user.email, action: 'LOGIN_FAILED', targetType: 'User', targetId: user.id, status: 'FAILED', details: { failedAttempts: nextFails } });
+        throw new AppError('auth.invalidCredentials', 'UNAUTHORIZED');
+    }
+
+    if (user.failed_login_attempts > 0 || user.locked_until) {
+        user.failed_login_attempts = 0;
+        user.locked_until = null;
+    }
+
+    if (!process.env.JWT_SECRET) {
+        console.error('Error: JWT_SECRET not configured in .env file');
+        throw new AppError('server.configError', 'INTERNAL_ERROR');
+    }
+
+    if (user.two_factor_enabled && user.two_factor_secret) {
+        await user.save();
+        const tempToken = jwt.sign(
+            { id: user.id, purpose: '2fa_login' },
+            process.env.JWT_SECRET,
+            { expiresIn: '5m' }
+        );
+        return {
+            requires_2fa: true,
+            tempToken
+        };
+    }
+
+    return issueAuthSession(user);
+};
+
+const setup2FA = async (userId) => {
+    const user = await User.findByPk(userId);
+    if (!user) {
+        throw new AppError('user.notFound', 'NOT_FOUND');
+    }
+
+    const secret = speakeasy.generateSecret({
+        name: `MiniAgentHub (${user.email})`,
+        issuer: 'MiniAgentHub'
+    });
+
+    user.two_factor_secret = encrypt(secret.base32);
+    await user.save();
+
+    const qrCodeUrl = await QRCode.toDataURL(secret.otpauth_url);
+    return {
+        qrCodeUrl,
+        manualKey: secret.base32
+    };
+};
+
+const verifyAndEnable2FA = async (userId, otpToken) => {
+    const user = await User.findByPk(userId);
+    if (!user) {
+        throw new AppError('user.notFound', 'NOT_FOUND');
+    }
+    if (!user.two_factor_secret) {
+        throw new AppError('Chưa khởi tạo thiết lập 2FA. Vui lòng tạo mã QR trước.', 'BAD_REQUEST');
+    }
+
+    const cleanToken = String(otpToken || '').replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(cleanToken)) {
+        throw new AppError('Mã OTP phải gồm đúng 6 chữ số.', 'BAD_REQUEST');
+    }
+
+    const secret = decrypt(user.two_factor_secret);
+    const isValid = speakeasy.totp.verify({
+        secret,
+        encoding: 'base32',
+        token: cleanToken,
+        window: 1
+    });
+
+    if (!isValid) {
+        throw new AppError('Mã OTP không chính xác hoặc đã hết hạn.', 'BAD_REQUEST');
+    }
+
+    user.two_factor_enabled = true;
+    await user.save();
+    return { two_factor_enabled: true };
+};
+
+const disable2FA = async (userId, password, otpToken) => {
+    const user = await User.findByPk(userId);
+    if (!user) {
+        throw new AppError('user.notFound', 'NOT_FOUND');
+    }
+    if (!user.two_factor_enabled) {
+        throw new AppError('Xác thực 2 bước chưa được bật.', 'BAD_REQUEST');
+    }
+
+    const isMatch = await bcrypt.compare(String(password || ''), user.password_hash);
+    if (!isMatch) {
+        throw new AppError('Mật khẩu hiện tại không chính xác.', 'UNAUTHORIZED');
+    }
+
+    const cleanToken = String(otpToken || '').replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(cleanToken)) {
+        throw new AppError('Mã OTP phải gồm đúng 6 chữ số.', 'BAD_REQUEST');
+    }
+
+    const secret = decrypt(user.two_factor_secret);
+    const isValid = speakeasy.totp.verify({
+        secret,
+        encoding: 'base32',
+        token: cleanToken,
+        window: 1
+    });
+
+    if (!isValid) {
+        throw new AppError('Mã OTP không chính xác hoặc đã hết hạn.', 'BAD_REQUEST');
+    }
+
+    user.two_factor_enabled = false;
+    user.two_factor_secret = null;
+    await user.save();
+    return { two_factor_enabled: false };
+};
+
+const verify2FALogin = async (tempToken, otpToken, req = null) => {
+    if (!tempToken) {
+        throw new AppError('Phiên xác thực 2FA không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', 'UNAUTHORIZED');
+    }
+
+    let decoded;
+    try {
+        decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+    } catch (err) {
+        throw new AppError('Phiên xác thực 2FA đã hết hạn. Vui lòng đăng nhập lại.', 'UNAUTHORIZED');
+    }
+
+    if (decoded.purpose !== '2fa_login' || !decoded.id) {
+        throw new AppError('Token xác thực 2FA không hợp lệ.', 'UNAUTHORIZED');
+    }
+
+    const user = await User.findOne({
+        where: { id: decoded.id },
+        include: [{ model: Role, as: 'Role' }]
+    });
+
+    if (!user || !user.is_active || !user.two_factor_enabled || !user.two_factor_secret) {
+        throw new AppError('Tài khoản không hợp lệ để xác thực 2FA.', 'UNAUTHORIZED');
+    }
+
+    const cleanToken = String(otpToken || '').replace(/\s+/g, '');
+    const secret = decrypt(user.two_factor_secret);
+    const isValid = /^\d{6}$/.test(cleanToken) && speakeasy.totp.verify({
+        secret,
+        encoding: 'base32',
+        token: cleanToken,
+        window: 1
+    });
+
+    if (!isValid) {
+        await auditService.log({
+            req,
+            userId: user.id,
+            userEmail: user.email,
+            action: 'LOGIN_FAILED',
+            targetType: 'User',
+            targetId: user.id,
+            status: 'FAILED',
+            details: { reason: 'invalid_2fa_otp' }
+        });
+        throw new AppError('Mã OTP 6 số không chính xác hoặc đã hết hạn.', 'UNAUTHORIZED');
+    }
+
+    return issueAuthSession(user);
 };
 
 const refreshAccessToken = async (refreshToken) => {
@@ -177,5 +370,9 @@ module.exports = {
     loginUser,
     refreshAccessToken,
     logoutUser,
-    forgotPassword
+    forgotPassword,
+    setup2FA,
+    verifyAndEnable2FA,
+    disable2FA,
+    verify2FALogin
 };

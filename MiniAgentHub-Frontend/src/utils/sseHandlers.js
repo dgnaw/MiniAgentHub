@@ -105,10 +105,12 @@ export const createSSEHandlers = (context) => {
             }
         },
 
-        'warning': (data) => {
-            if (data.code === 'FLOWISE_UNAVAILABLE') {
-                setIsFlowiseAvailable(false);
-            }
+        'sources': () => {
+            // Citations are rendered directly in markdown at the end of the RAG response
+        },
+
+        'warning': () => {
+            // Reserved for non-fatal stream warnings
         },
 
         'error': (data) => {

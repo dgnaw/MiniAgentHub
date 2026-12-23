@@ -53,8 +53,34 @@ const User = sequelize.define('User', {
         type: DataTypes.STRING(255),
         allowNull: true,
     },
+    gemini_api_key: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+    },
+    openrouter_api_key: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+    },
     flowise_api_url: {
         type: DataTypes.STRING(255),
+        allowNull: true,
+    },
+    failed_login_attempts: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+    },
+    locked_until: {
+        type: DataTypes.DATE,
+        allowNull: true,
+    },
+    two_factor_enabled: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+    },
+    two_factor_secret: {
+        type: DataTypes.TEXT,
         allowNull: true,
     }
 }, {
