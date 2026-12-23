@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   User,
   Phone,
@@ -6,6 +6,7 @@ import {
   Palette,
   Globe,
   Shield,
+  ShieldCheck,
   Key,
   Trash2,
   LogOut
@@ -18,6 +19,7 @@ import ThemeToggle from '../components/common/ThemeToggle';
 import { useTranslation } from 'react-i18next';
 import LanguageToggle from '../components/common/LanguageToggle';
 import ChangePasswordModal from '../components/modals/ChangePasswordModal';
+import TwoFactorModal from '../components/modals/TwoFactorModal';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../components/modals/ConfirmModal';
 
@@ -28,6 +30,21 @@ const Settings = () => {
   const updateUser = useAuthStore((state) => state.updateUser);
   const navigate = useNavigate();
   const [confirmDeleteHistory, setConfirmDeleteHistory] = useState(false);
+  const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user?.two_factor_enabled));
+
+  useEffect(() => {
+    if (!user?.id) return;
+    axiosClient.get(`/users/${user.id}`)
+      .then((res) => {
+        const enabled = Boolean(res?.two_factor_enabled ?? res?.user?.two_factor_enabled);
+        setTwoFactorEnabled(enabled);
+        if (Boolean(user.two_factor_enabled) !== enabled) {
+          updateUser({ two_factor_enabled: enabled });
+        }
+      })
+      .catch(() => {});
+  }, [user?.id]);
 
   const handleSignOut = async () => {
     try {
@@ -293,6 +310,34 @@ const Settings = () => {
                 </button>
               </div>
 
+              {/* Two-Factor Authentication (2FA) Row */}
+              <div className="bg-white dark:bg-[#1a1b20] border border-gray-200 dark:border-[#26272b] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm dark:shadow-none">
+                <div className="flex items-center gap-4 w-full sm:w-auto">
+                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${twoFactorEnabled ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400' : 'bg-indigo-50 dark:bg-[#222328] text-indigo-500 dark:text-indigo-400'}`}>
+                    <ShieldCheck size={18} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-200">{t('twoFactor.title')}</h4>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${twoFactorEnabled ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800' : 'bg-gray-100 dark:bg-[#26272b] text-gray-500 dark:text-gray-400'}`}>
+                        {twoFactorEnabled ? t('twoFactor.statusEnabled') : t('twoFactor.statusDisabled')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-0.5">{t('twoFactor.description')}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setIs2FAModalOpen(true)}
+                  className={`w-full sm:w-auto px-5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition-colors mt-2 sm:mt-0 ${
+                    twoFactorEnabled
+                      ? 'bg-transparent hover:bg-red-50 dark:hover:bg-red-950 text-red-500 dark:text-red-400 border border-red-200 dark:border-red-900/60 hover:border-red-500'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                >
+                  {twoFactorEnabled ? t('twoFactor.disableBtn') : t('twoFactor.enableBtn')}
+                </button>
+              </div>
+
               {/* Clear Chat History Row */}
               <div className="bg-white dark:bg-[#1a1b20] border border-gray-200 dark:border-[#26272b] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm dark:shadow-none">
                 <div className="flex items-center gap-4 w-full sm:w-auto">
@@ -339,6 +384,16 @@ const Settings = () => {
       <ChangePasswordModal
         isOpen={isPasswordModalOpen}
         onClose={() => setIsPasswordModalOpen(false)}
+      />
+
+      <TwoFactorModal
+        isOpen={is2FAModalOpen}
+        onClose={() => setIs2FAModalOpen(false)}
+        mode={twoFactorEnabled ? 'disable' : 'enable'}
+        onSuccess={(enabled) => {
+          setTwoFactorEnabled(enabled);
+          updateUser({ two_factor_enabled: enabled });
+        }}
       />
 
       <ConfirmModal

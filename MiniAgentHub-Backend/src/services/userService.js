@@ -6,6 +6,7 @@ const { sequelize } = require('../config/database');
 const { Sequelize } = require('sequelize');
 const { emailQueue } = require('../config/queue');
 const AppError = require('../utils/AppError');
+const { encrypt, decrypt } = require('../utils/cryptoHelper');
 
 const userService = {
     createUser: async ({ email, full_name, phone, address, role_id, role_name, group_ids }, lng = 'vi') => {
@@ -89,7 +90,7 @@ const userService = {
     getAllUsers: async (page = 1, limit = 10) => {
         const offset = (page - 1) * limit;
         const users = await User.findAndCountAll({
-            attributes: { exclude: ['password_hash'] },
+            attributes: { exclude: ['password_hash', 'refresh_token', 'two_factor_secret', 'groq_api_key', 'gemini_api_key', 'openrouter_api_key', 'flowise_api_url'] },
             include: [
                 { model: Role, attributes: ['id', 'name'] },
                 {
@@ -159,6 +160,15 @@ const userService = {
         }
 
         const userData = user.get({ plain: true });
+        userData.has_groq_key = Boolean(userData.groq_api_key);
+        userData.has_gemini_key = Boolean(userData.gemini_api_key);
+        userData.has_openrouter_key = Boolean(userData.openrouter_api_key);
+        delete userData.refresh_token;
+        delete userData.two_factor_secret;
+        delete userData.groq_api_key;
+        delete userData.gemini_api_key;
+        delete userData.openrouter_api_key;
+        delete userData.flowise_api_url;
         const permissionSet = new Set();
 
         if (userData.Role && userData.Role.Permissions) {
@@ -183,10 +193,16 @@ const userService = {
     },
 
     getUserApiKeys: async (id) => {
-        const user = await User.findByPk(id, { attributes: ['groq_api_key', 'flowise_api_url'] });
+        const user = await User.findByPk(id, {
+            attributes: ['groq_api_key', 'gemini_api_key', 'openrouter_api_key']
+        });
+        const safeDecrypt = (val) => {
+            try { return decrypt(val); } catch { return null; }
+        };
         return {
-            groq_api_key: user?.groq_api_key || null,
-            flowise_api_url: user?.flowise_api_url || null
+            groq_api_key: safeDecrypt(user?.groq_api_key),
+            gemini_api_key: safeDecrypt(user?.gemini_api_key),
+            openrouter_api_key: safeDecrypt(user?.openrouter_api_key)
         };
     },
 
@@ -198,7 +214,7 @@ const userService = {
             throw new AppError('user.notFound', 'NOT_FOUND');
         }
 
-        const { full_name, phone, address, role_id, role_name, role, is_active, group_ids, groq_api_key, flowise_api_url } = updateData;
+        const { full_name, phone, address, role_id, role_name, role, is_active, group_ids, groq_api_key, gemini_api_key, openrouter_api_key } = updateData;
 
         let targetRoleId = role_id;
         const targetRoleName = role_name || role;
@@ -229,8 +245,9 @@ const userService = {
             if (phone !== undefined) user.phone = phone?.trim() || null;
             if (address !== undefined) user.address = address?.trim() || null;
             if (is_active !== undefined) user.is_active = is_active;
-            if (groq_api_key !== undefined) user.groq_api_key = groq_api_key?.trim() || null;
-            if (flowise_api_url !== undefined) user.flowise_api_url = flowise_api_url?.trim() || null;
+            if (groq_api_key !== undefined) user.groq_api_key = groq_api_key?.trim() ? encrypt(groq_api_key.trim()) : null;
+            if (gemini_api_key !== undefined) user.gemini_api_key = gemini_api_key?.trim() ? encrypt(gemini_api_key.trim()) : null;
+            if (openrouter_api_key !== undefined) user.openrouter_api_key = openrouter_api_key?.trim() ? encrypt(openrouter_api_key.trim()) : null;
 
             if (targetRoleId !== undefined && isValidUUID) {
                 user.role_id = targetRoleId;
@@ -263,7 +280,18 @@ const userService = {
             throw error;
         }
 
-        return user;
+        const safeUser = user.get({ plain: true });
+        safeUser.has_groq_key = Boolean(safeUser.groq_api_key);
+        safeUser.has_gemini_key = Boolean(safeUser.gemini_api_key);
+        safeUser.has_openrouter_key = Boolean(safeUser.openrouter_api_key);
+        delete safeUser.password_hash;
+        delete safeUser.refresh_token;
+        delete safeUser.two_factor_secret;
+        delete safeUser.groq_api_key;
+        delete safeUser.gemini_api_key;
+        delete safeUser.openrouter_api_key;
+        delete safeUser.flowise_api_url;
+        return safeUser;
     },
 
     deleteUser: async (id, force = false) => {

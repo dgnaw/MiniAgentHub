@@ -23,6 +23,11 @@ function Login() {
   const [passwordError, setPasswordError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  const [requires2FA, setRequires2FA] = useState(false);
+  const [tempToken2FA, setTempToken2FA] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [isVerifying2FA, setIsVerifying2FA] = useState(false);
+
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [isSendingForgot, setIsSendingForgot] = useState(false);
@@ -73,12 +78,43 @@ function Login() {
 
     try {
       const data = await axiosClient.post('/login', { email, password });
+      if (data.requires_2fa) {
+        setTempToken2FA(data.tempToken);
+        setRequires2FA(true);
+        setOtpCode('');
+        setError('');
+        return;
+      }
       setLoginData(data.user, data.permissions, data.must_change_password);
       navigate('/');
     } catch (err) {
       setError(err.response?.data?.message || t('login.loginFailed'));
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleVerify2FA = async (e) => {
+    e.preventDefault();
+    setError('');
+    const cleanOtp = otpCode.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setError(t('twoFactor.otpInvalidFormat'));
+      return;
+    }
+
+    setIsVerifying2FA(true);
+    try {
+      const data = await axiosClient.post('/auth/2fa/login-verify', {
+        tempToken: tempToken2FA,
+        token: cleanOtp
+      });
+      setLoginData(data.user, data.permissions, data.must_change_password);
+      navigate('/');
+    } catch (err) {
+      setError(err.response?.data?.message || t('twoFactor.verifyError'));
+    } finally {
+      setIsVerifying2FA(false);
     }
   };
 
@@ -143,6 +179,64 @@ function Login() {
       </div>
 
       <div className="bg-white dark:bg-[#1a1b20] w-full max-w-md mt-5 p-8 rounded-2xl border border-gray-200 dark:border-[#26272b] shadow-2xl transition-colors duration-300">
+        {requires2FA ? (
+          <>
+            <div className="mb-8">
+              <p className="text-emerald-500 text-xs font-semibold tracking-widest mb-2 uppercase flex items-center gap-1.5">
+                <ShieldCheck size={14} /> {t('login.secureAccess')}
+              </p>
+              <h2 className="text-2xl font-bold mb-2">{t('twoFactor.loginTitle')}</h2>
+              <p className="text-gray-500 dark:text-gray-400 text-sm">
+                {t('twoFactor.loginSubtitle')}
+              </p>
+            </div>
+
+            <form onSubmit={handleVerify2FA} className="space-y-5" noValidate>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                  {t('twoFactor.otpLabel')} <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => {
+                    setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setError('');
+                  }}
+                  placeholder="000000"
+                  autoFocus
+                  className="w-full bg-gray-50 dark:bg-[#131417] border border-gray-300 dark:border-[#26272b] focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-lg px-4 py-3 text-center text-2xl font-mono tracking-[0.4em] text-gray-900 dark:text-white focus:outline-none transition-colors"
+                />
+              </div>
+
+              {error && <p className="text-red-500 dark:text-red-400 text-sm">{error}</p>}
+
+              <button
+                type="submit"
+                disabled={isVerifying2FA}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isVerifying2FA ? t('login.authenticating') : t('twoFactor.verifyLoginBtn')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRequires2FA(false);
+                  setTempToken2FA('');
+                  setOtpCode('');
+                  setError('');
+                }}
+                className="w-full flex items-center justify-center gap-2 text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 py-2 transition-colors"
+              >
+                <ArrowLeft size={15} /> {t('twoFactor.backToLogin')}
+              </button>
+            </form>
+          </>
+        ) : (
+        <>
         <div className="mb-8">
           <p className="text-blue-500 text-xs font-semibold tracking-widest mb-2 uppercase">
             {t('login.secureAccess')}
@@ -224,6 +318,8 @@ function Login() {
             {isLoading ? t('login.authenticating') : t('login.submitBtn')}
           </button>
         </form>
+        </>
+        )}
       </div>
 
       <div className="flex gap-6 mt-8 text-xs text-gray-500 uppercase tracking-widest font-medium">

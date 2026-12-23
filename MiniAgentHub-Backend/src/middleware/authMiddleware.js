@@ -4,7 +4,7 @@ const AppError = require('../utils/AppError');
 const cacheHelper = require('../utils/cacheHelper');
 
 const authenticateToken = async (req, res, next) => {
-    const publicPaths = ['/login', '/forgot-password', '/refresh-token'];
+    const publicPaths = ['/login', '/forgot-password', '/refresh-token', '/auth/2fa/login-verify'];
     const isPublic = publicPaths.some(p => req.path.endsWith(p)) || req.path.includes('/public/');
     
     if (isPublic) {
@@ -123,7 +123,87 @@ const checkPermission = (requiredPermission) => {
     };
 };
 
+const checkGroupMembership = async (req, res, next) => {
+    try {
+        if (!req.user) {
+            return next(new AppError('auth.unauthenticated', 'UNAUTHORIZED'));
+        }
+        const groupId = req.params.groupId || req.body?.groupId;
+        if (!groupId) {
+            return next(new AppError('group.notFound', 'BAD_REQUEST'));
+        }
+
+        const { Role } = require('../models');
+        const userRecord = await User.findByPk(req.user.id, {
+            include: [{ model: Role, attributes: ['name'] }]
+        });
+        if (userRecord?.Role?.name === 'Admin') {
+            return next();
+        }
+
+        const membership = await UserGroup.findOne({
+            where: { user_id: req.user.id, group_id: groupId }
+        });
+        if (!membership) {
+            return next(new AppError('auth.forbidden', 'FORBIDDEN'));
+        }
+        next();
+    } catch (error) {
+        console.error('Error checking group membership:', error);
+        return next(new AppError('server.initError', 'INTERNAL_ERROR'));
+    }
+};
+
+const checkAnyPermission = (requiredPermissions = []) => {
+    return async (req, res, next) => {
+        try {
+            if (!req.user) {
+                return next(new AppError('auth.unauthenticated', 'UNAUTHORIZED'));
+            }
+
+            const redisKey = `user:${req.user.id}:permissions`;
+            let userPermissions = [];
+            const cachedPerms = await cacheHelper.get(redisKey);
+
+            if (cachedPerms) {
+                userPermissions = JSON.parse(cachedPerms);
+            } else {
+                const roleId = req.user.role_id;
+                const [rolePerms, userGroups] = await Promise.all([
+                    roleId ? RolePermission.findAll({ attributes: ['permission_id'], where: { role_id: roleId } }) : Promise.resolve([]),
+                    UserGroup.findAll({ attributes: ['group_id'], where: { user_id: req.user.id } })
+                ]);
+                const rolePermissionIds = rolePerms.map(rp => rp.permission_id);
+                const groupIds = userGroups.map(ug => ug.group_id);
+                let groupPermissionIds = [];
+                if (groupIds.length > 0) {
+                    const groupPerms = await GroupPermission.findAll({ attributes: ['permission_id'], where: { group_id: groupIds } });
+                    groupPermissionIds = groupPerms.map(gp => gp.permission_id);
+                }
+                const allPermissionIds = [...new Set([...rolePermissionIds, ...groupPermissionIds])];
+                if (allPermissionIds.length > 0) {
+                    const permissionsList = await Permission.findAll({ attributes: ['permission_key'], where: { id: allPermissionIds } });
+                    userPermissions = permissionsList.map(p => p.permission_key);
+                }
+                await cacheHelper.setex(redisKey, 3600, JSON.stringify(userPermissions));
+            }
+
+            req.userPermissions = userPermissions;
+            const hasAny = requiredPermissions.some(p => userPermissions.includes(p));
+            if (!hasAny) {
+                return next(new AppError('auth.forbidden', 'FORBIDDEN'));
+            }
+            next();
+        } catch (error) {
+            console.error('Error checking any permission:', error);
+            return next(new AppError('server.initError', 'INTERNAL_ERROR'));
+        }
+    };
+};
+
 module.exports = {
     authenticateToken,
-    checkPermission
+    checkPermission,
+    checkAnyPermission,
+    checkGroupMembership
 };

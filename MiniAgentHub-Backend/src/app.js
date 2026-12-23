@@ -5,6 +5,7 @@ process.on('uncaughtException', err => {
 });
 
 const express = require('express');
+const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 require('dotenv').config();
@@ -14,6 +15,9 @@ require('./config/redis');
 require('./models'); 
 
 const authRoutes = require('./routes/authRoutes');
+const auditRoutes = require('./routes/auditRoutes');
+const documentStoreRoutes = require('./routes/documentStoreRoutes');
+const documentRoutes = require('./routes/documentRoutes');
 const groupRoutes = require('./routes/groupRoutes');
 const userRoutes = require('./routes/userRoutes');
 const aiRoutes = require('./routes/aiRoutes');
@@ -24,6 +28,10 @@ const { authenticateToken } = require('./middleware/authMiddleware');
 const errorHandler = require('./middleware/errorHandler');
     
 const app = express();
+app.disable('x-powered-by');
+app.use(helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' }
+}));
 app.use(cors({
     origin: function (origin, callback) {
         const allowedOrigin = process.env.FRONTEND_URL;
@@ -38,15 +46,31 @@ app.use(cors({
 }));
 app.use(cookieParser());
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(middleware.handle(i18next));
 
 // Áp dụng middleware kiểm tra token toàn cục
 app.use(authenticateToken);
 
-app.use('/api/uploads', express.static(path.join(__dirname, '../uploads')));
+// Block direct static access to private internal RAG document folders
+app.use('/api/uploads', (req, res, next) => {
+    const normalized = decodeURIComponent(req.path || '').toLowerCase();
+    if (
+        normalized.includes('docstores') ||
+        normalized.includes('group_docs') ||
+        normalized.includes('tmp_docstores') ||
+        normalized.includes('tmp_group_docs') ||
+        normalized.includes('..')
+    ) {
+        return res.status(403).json({ message: 'Truy cập trực tiếp tài liệu nội bộ bị từ chối.' });
+    }
+    next();
+}, express.static(path.join(__dirname, '../uploads')));
 
 app.use('/api', authRoutes);
+app.use('/api', auditRoutes);
+app.use('/api', documentStoreRoutes);
+app.use('/api', documentRoutes);
 app.use('/api', groupRoutes);
 app.use('/api', userRoutes);
 app.use('/api', aiRoutes);
@@ -62,11 +86,24 @@ const startServer = async () => {
         await connectDB();
         
         await sequelize.sync();
+
+        // Safe additive column migrations for existing databases
+        await sequelize.query(`
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS gemini_api_key VARCHAR(255);
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS openrouter_api_key VARCHAR(255);
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
+            ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS chat_type VARCHAR(20) NOT NULL DEFAULT 'personal';
+            ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS group_id UUID;
+        `);
         
         const server = app.listen(PORT, () => {
             console.log(`Server is running on port ${PORT}`);
             if (process.env.USE_REDIS !== 'false') {
-                require('./workers/emailWorker'); // Start BullMQ worker
+                require('./workers/emailWorker'); // Start BullMQ email worker
+                require('./workers/ragIndexWorker'); // Start BullMQ RAG indexing worker
             }
         });
 

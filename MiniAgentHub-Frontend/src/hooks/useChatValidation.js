@@ -1,67 +1,70 @@
 import { useState, useEffect } from 'react';
+import axiosClient from '../services/axiosClient';
 
-export const useChatValidation = (apiKeyChanged, setGroqModels, setSelectedModel) => {
-  const [isFlowiseAvailable, setIsFlowiseAvailable] = useState(true);
-  const [isFlowiseConfigured, setIsFlowiseConfigured] = useState(true);
+export const useChatValidation = (
+  apiKeyChanged,
+  setGroqModels,
+  setGeminiModels,
+  setOpenrouterModels,
+  setSelectedModel
+) => {
+  const [providerStatus, setProviderStatus] = useState({
+    groqReady: true,
+    geminiReady: true,
+    openrouterReady: true
+  });
   const [isApiKeyMissing, setIsApiKeyMissing] = useState(false);
 
   useEffect(() => {
     const checkApiKeyStatus = async () => {
       try {
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/chat`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ message: "ping", isPing: true })
+        const data = await axiosClient.post('/chat', { message: 'ping', isPing: true });
+
+        setIsApiKeyMissing(data.ready === false);
+        setProviderStatus({
+          groqReady: Boolean(data.groqReady),
+          geminiReady: Boolean(data.geminiReady),
+          openrouterReady: Boolean(data.openrouterReady)
         });
-        const data = await response.json();
-        
-        if (data.ready === false) {
-          setIsApiKeyMissing(true);
-        } else {
-          setIsApiKeyMissing(false);
-        }
-        
-        if (data.flowiseReady === false) {
-          setIsFlowiseConfigured(false);
-          setSelectedModel((prev) => prev === 'Data Analyst' ? 'llama-3.1-8b-instant' : prev);
-        } else {
-          setIsFlowiseConfigured(true);
-        }
 
         try {
-          const modelsRes = await fetch(`${import.meta.env.VITE_API_URL}/models`, {
-            method: 'GET',
-            credentials: 'include'
-          });
-          if (modelsRes.ok) {
-            const modelsList = await modelsRes.json();
-            if (Array.isArray(modelsList) && modelsList.length > 0) {
-              setGroqModels(modelsList);
-              setSelectedModel((prev) => {
-                if (prev === 'Data Analyst') return prev;
-                const exists = modelsList.some(m => m.id === prev);
-                return exists ? prev : modelsList[0].id;
-              });
-            }
+          const payload = await axiosClient.get('/models');
+          const groqList = Array.isArray(payload) ? payload : (payload.groq || []);
+          const geminiList = Array.isArray(payload) ? [] : (payload.gemini || []);
+          const openrouterList = Array.isArray(payload) ? [] : (payload.openrouter || []);
+
+          if (groqList.length > 0 && setGroqModels) {
+            setGroqModels(groqList);
+          }
+          if (geminiList.length > 0 && setGeminiModels) {
+            setGeminiModels(geminiList);
+          }
+          if (openrouterList.length > 0 && setOpenrouterModels) {
+            setOpenrouterModels(openrouterList);
+          }
+
+          const allIds = [...groqList, ...geminiList, ...openrouterList].map((m) => m.id);
+          if (allIds.length > 0 && setSelectedModel) {
+            setSelectedModel((prev) => {
+              if (allIds.includes(prev)) return prev;
+              if (data.geminiReady && geminiList.length > 0) return geminiList[0].id;
+              if (data.groqReady && groqList.length > 0) return groqList[0].id;
+              if (data.openrouterReady && openrouterList.length > 0) return openrouterList[0].id;
+              return allIds[0];
+            });
           }
         } catch (modelsErr) {
-          console.error("Error loading models list:", modelsErr);
+          console.error('Error loading models list:', modelsErr);
         }
       } catch (error) {
-        console.error("Error checking API status:", error);
+        console.error('Error checking API status:', error);
       }
     };
     checkApiKeyStatus();
-  }, [apiKeyChanged, setGroqModels, setSelectedModel]);
+  }, [apiKeyChanged, setGroqModels, setGeminiModels, setOpenrouterModels, setSelectedModel]);
 
   return {
-    isFlowiseAvailable,
-    setIsFlowiseAvailable,
-    isFlowiseConfigured,
-    setIsFlowiseConfigured,
+    providerStatus,
     isApiKeyMissing,
     setIsApiKeyMissing
   };

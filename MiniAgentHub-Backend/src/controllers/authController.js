@@ -1,23 +1,43 @@
 const authService = require('../services/authService');
+const auditService = require('../services/auditService');
 const catchAsync = require('../utils/catchAsync');
 
-const login = catchAsync(async (req, res, next) => {
-    const { email, password } = req.body;
-
-    const result = await authService.loginUser(email, password);
-
+const setAuthCookies = (res, token, refreshToken) => {
     const isProd = process.env.NODE_ENV === 'production';
     const cookieOptions = {
         httpOnly: true,
         secure: isProd,
         sameSite: 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000 
+        maxAge: 7 * 24 * 60 * 60 * 1000
     };
-
-    res.cookie('agentHub_token', result.token, cookieOptions);
-    if (result.refreshToken) {
-        res.cookie('agentHub_refreshToken', result.refreshToken, cookieOptions);
+    res.cookie('agentHub_token', token, cookieOptions);
+    if (refreshToken) {
+        res.cookie('agentHub_refreshToken', refreshToken, cookieOptions);
     }
+};
+
+const login = catchAsync(async (req, res, next) => {
+    const { email, password } = req.body;
+
+    const result = await authService.loginUser(email, password, req);
+
+    if (result.requires_2fa) {
+        return res.status(200).json({
+            requires_2fa: true,
+            tempToken: result.tempToken
+        });
+    }
+
+    await auditService.log({
+        req,
+        userId: result.user.id,
+        userEmail: result.user.email,
+        action: 'LOGIN_SUCCESS',
+        targetType: 'User',
+        targetId: result.user.id
+    });
+
+    setAuthCookies(res, result.token, result.refreshToken);
 
     return res.status(200).json({
         message: req.t('auth.loginSuccess'),
@@ -25,6 +45,59 @@ const login = catchAsync(async (req, res, next) => {
         permissions: result.permissions,
         must_change_password: result.must_change_password
     });
+});
+
+const verify2FALogin = catchAsync(async (req, res, next) => {
+    const { tempToken, token } = req.body;
+    const result = await authService.verify2FALogin(tempToken, token, req);
+
+    await auditService.log({
+        req,
+        userId: result.user.id,
+        userEmail: result.user.email,
+        action: 'LOGIN_SUCCESS',
+        targetType: 'User',
+        targetId: result.user.id,
+        details: { twoFactor: true }
+    });
+
+    setAuthCookies(res, result.token, result.refreshToken);
+
+    return res.status(200).json({
+        message: req.t('auth.loginSuccess'),
+        user: result.user,
+        permissions: result.permissions,
+        must_change_password: result.must_change_password
+    });
+});
+
+const setup2FA = catchAsync(async (req, res, next) => {
+    const result = await authService.setup2FA(req.user.id);
+    return res.status(200).json(result);
+});
+
+const verify2FA = catchAsync(async (req, res, next) => {
+    const { token } = req.body;
+    const result = await authService.verifyAndEnable2FA(req.user.id, token);
+    await auditService.log({
+        req,
+        action: 'TWO_FACTOR_ENABLED',
+        targetType: 'User',
+        targetId: req.user.id
+    });
+    return res.status(200).json(result);
+});
+
+const disable2FA = catchAsync(async (req, res, next) => {
+    const { password, token } = req.body;
+    const result = await authService.disable2FA(req.user.id, password, token);
+    await auditService.log({
+        req,
+        action: 'TWO_FACTOR_DISABLED',
+        targetType: 'User',
+        targetId: req.user.id
+    });
+    return res.status(200).json(result);
 });
 
 const forgotPassword = catchAsync(async (req, res, next) => {
@@ -62,6 +135,7 @@ const logout = catchAsync(async (req, res, next) => {
     const userId = req.user.id; 
     const token = req.cookies?.agentHub_token;
     const result = await authService.logoutUser(userId, token);
+    await auditService.log({ req, action: 'LOGOUT', targetType: 'User', targetId: userId });
     
     res.clearCookie('agentHub_token');
     res.clearCookie('agentHub_refreshToken');
@@ -73,5 +147,9 @@ module.exports = {
     login,
     refreshToken,
     logout,
-    forgotPassword
+    forgotPassword,
+    setup2FA,
+    verify2FA,
+    disable2FA,
+    verify2FALogin
 };

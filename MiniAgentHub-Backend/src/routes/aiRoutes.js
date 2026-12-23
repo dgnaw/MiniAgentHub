@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const aiController = require('../controllers/aiController');
-const { checkPermission } = require('../middleware/authMiddleware');
+const { checkAnyPermission } = require('../middleware/authMiddleware');
 const { chatLimiter } = require('../middleware/rateLimiter');
 const multer = require('multer');
 const upload = multer({
@@ -10,11 +10,11 @@ const upload = multer({
 });
 
 router.post('/chat', 
-    checkPermission('CHAT'), 
+    checkAnyPermission(['PERSONAL_CHAT', 'INTERNAL_CHAT', 'CHAT']), 
     chatLimiter,
     upload.array('files', 10), 
     aiController.chat
 );
-router.get('/chat/stream/:sessionId', checkPermission('CHAT'), aiController.reconnectStream);
+router.get('/chat/stream/:sessionId', checkAnyPermission(['PERSONAL_CHAT', 'INTERNAL_CHAT', 'CHAT']), aiController.reconnectStream);
 router.get('/models', aiController.getModels);
 module.exports = router;

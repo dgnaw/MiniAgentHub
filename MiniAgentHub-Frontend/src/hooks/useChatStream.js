@@ -10,7 +10,17 @@ import { useChatValidation } from './useChatValidation';
 import { useChatHistory } from './useChatHistory';
 import { createSSEHandlers, dispatchSSEEvent } from '../utils/sseHandlers';
 
-export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKeyChanged, setGroqModels) => {
+export const useChatStream = (
+  sessionId,
+  selectedModel,
+  setSelectedModel,
+  apiKeyChanged,
+  setGroqModels,
+  setGeminiModels,
+  setOpenrouterModels,
+  chatType = 'personal',
+  activeGroup = null
+) => {
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -31,8 +41,8 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
   } = useChatFiles();
 
   const {
-    isFlowiseAvailable, setIsFlowiseAvailable, isFlowiseConfigured, setIsFlowiseConfigured, isApiKeyMissing, setIsApiKeyMissing
-  } = useChatValidation(apiKeyChanged, setGroqModels, setSelectedModel);
+    providerStatus, isApiKeyMissing, setIsApiKeyMissing
+  } = useChatValidation(apiKeyChanged, setGroqModels, setGeminiModels, setOpenrouterModels, setSelectedModel);
 
   const {
     chatPage, hasMoreMessages, isFetchingMore, loadMoreMessages
@@ -160,15 +170,9 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
     const originalSessionId = sessionId;
     useGenerationStore.getState().addGeneration(originalSessionId || 'new', controller);
 
-    if (selectedModel === 'Data Analyst' && !isFlowiseConfigured) {
-      const userMsg = { role: 'user', content: typeof customMessage === 'string' ? customMessage : input };
-      const isEnglish = /^[\x00-\x7F\s\p{P}]*$/u.test(userMsg.content.trim());
-      const replyText = isEnglish
-        ? 'Flowise API URL is not configured. Please provide the URL and try again.'
-        : 'Chưa cấu hình URL cho Flowise. Vui lòng cấu hình để sử dụng mô hình này.';
-      setMessages((prev) => [...prev, userMsg, { role: 'ai', content: replyText }]);
-      setInput('');
-      setSelectedFiles([]);
+    if (chatType === 'internal' && !activeGroup?.id) {
+      toast.error(t('ragNav.selectInternalGroupError'));
+      useGenerationStore.getState().removeGeneration(originalSessionId || 'new');
       return;
     }
 
@@ -176,11 +180,12 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
       const userMsg = { role: 'user', content: typeof customMessage === 'string' ? customMessage : input };
       const isEnglish = /^[\x00-\x7F\s\p{P}]*$/u.test(userMsg.content.trim());
       const replyText = isEnglish
-        ? 'No key found. Please provide a key and try again.'
-        : 'Chưa tìm thấy key. Vui lòng cung cấp key và thử lại.';
+        ? 'No API key found. Please configure a free Groq, Gemini, or OpenRouter API key and try again.'
+        : 'Chưa cấu hình API Key. Vui lòng nhập API Key miễn phí (Gemini, Groq hoặc OpenRouter) ở nút chọn Model và thử lại.';
       setMessages((prev) => [...prev, userMsg, { role: 'ai', content: replyText }]);
       setInput('');
       setSelectedFiles([]);
+      useGenerationStore.getState().removeGeneration(originalSessionId || 'new');
       return;
     }
 
@@ -246,6 +251,10 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
         formData.append('message', messageToSend);
         formData.append('sessionId', sessionId || '');
         formData.append('model', selectedModel);
+        formData.append('chatType', chatType);
+        if (chatType === 'internal' && activeGroup?.id) {
+          formData.append('groupId', activeGroup.id);
+        }
         selectedFiles.forEach(f => formData.append('files', f));
         fetchOptions.body = formData;
       } else {
@@ -254,6 +263,8 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
           message: userMessage.content,
           sessionId: sessionId,
           model: selectedModel,
+          chatType,
+          groupId: chatType === 'internal' ? activeGroup?.id || null : null,
           ...(isEdit && { editIndex: editIdx })
         });
       }
@@ -306,7 +317,6 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
         currentSessionIdRef,
         setMessages,
         setActiveSessionId,
-        setIsFlowiseAvailable,
         backgroundStreams,
         onNewSession: (id) => {
           activeSessionIdRef.current = id;
@@ -500,7 +510,6 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
         currentSessionIdRef,
         setMessages,
         setActiveSessionId,
-        setIsFlowiseAvailable,
         setIsReconnecting,
         backgroundStreams,
         onNewSession: (id) => {
@@ -615,7 +624,7 @@ export const useChatStream = (sessionId, selectedModel, setSelectedModel, apiKey
     selectedFiles, setSelectedFiles,
     editingIndex, setEditingIndex,
     editInput, setEditInput,
-    isFlowiseAvailable, setIsFlowiseAvailable,
+    providerStatus,
     isApiKeyMissing, setIsApiKeyMissing,
     isDragging,
     textareaRef,

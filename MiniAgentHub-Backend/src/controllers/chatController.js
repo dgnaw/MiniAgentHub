@@ -6,7 +6,9 @@ const chatController = {
     getSessions: catchAsync(async (req, res, next) => {
         const page = parseInt(req.query.page) || 1;
         const limit = parseInt(req.query.limit) || 20;
-        const sessions = await chatService.getSessions(req.user.id, page, limit);
+        const chatType = req.query.chatType || undefined;
+        const groupId = req.query.groupId || undefined;
+        const sessions = await chatService.getSessions(req.user.id, page, limit, { chatType, groupId });
         return res.status(200).json({
             data: sessions.rows,
             total: sessions.count,

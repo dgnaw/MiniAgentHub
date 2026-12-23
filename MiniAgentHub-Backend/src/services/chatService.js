@@ -8,7 +8,8 @@ const path = require('path');
 const streamManager = require('./streamManager');
 
 const chatService = {
-    prepareChatSessionAndMessage: async (userId, sessionId, cleanMessage, messageToSave, parsedEditIndex, customGroqKey) => {
+    prepareChatSessionAndMessage: async (userId, sessionId, cleanMessage, messageToSave, parsedEditIndex, customGroqKey, options = {}) => {
+        const { chatType = 'personal', groupId = null } = options;
         const transaction = await sequelize.transaction();
         try {
             let currentSessionId = sessionId;
@@ -25,7 +26,12 @@ const chatService = {
                     console.error('Error generating title in chatService:', error.message);
                 }
 
-                const newSession = await ChatSession.create({ user_id: userId, title: title }, { transaction });
+                const newSession = await ChatSession.create({
+                    user_id: userId,
+                    chat_type: chatType === 'internal' ? 'internal' : 'personal',
+                    group_id: chatType === 'internal' ? groupId : null,
+                    title: title
+                }, { transaction });
                 currentSessionId = newSession.id;
                 isNewSession = true;
             } else {
@@ -103,10 +109,17 @@ const chatService = {
         console.log(`[Cleanup] Skipping message/session deletion (Session: ${currentSessionId}). Keeping user message.`);
     },
 
-    getSessions: async (userId, page = 1, limit = 20) => {
+    getSessions: async (userId, page = 1, limit = 20, filters = {}) => {
         const offset = (page - 1) * limit;
+        const where = { user_id: userId, is_archived: false };
+        if (filters.chatType) {
+            where.chat_type = filters.chatType;
+        }
+        if (filters.groupId) {
+            where.group_id = filters.groupId;
+        }
         return await ChatSession.findAndCountAll({
-            where: { user_id: userId, is_archived: false },
+            where,
             order: [['updated_at', 'DESC']],
             limit,
             offset
@@ -207,13 +220,16 @@ const chatService = {
     shareSession: async (sessionId, userId) => {
         const session = await ChatSession.findOne({ where: { id: sessionId, user_id: userId } });
         if (!session) throw new AppError('chat.notFound', 'NOT_FOUND');
+        if (session.chat_type === 'internal') {
+            throw new AppError('Không được phép chia sẻ công khai cuộc trò chuyện Chatbot nội bộ (RAG).', 'FORBIDDEN');
+        }
         await ChatSession.update({ is_shared: true }, { where: { id: sessionId } });
         return { message: 'chat.shareSuccess', is_shared: true };
     },
 
     getPublicSession: async (sessionId) => {
         const session = await ChatSession.findByPk(sessionId);
-        if (!session || !session.is_shared) {
+        if (!session || !session.is_shared || session.chat_type === 'internal') {
             throw new AppError('chat.publicSessionNotFound', 'NOT_FOUND');
         }
         const messages = await ChatMessage.findAll({

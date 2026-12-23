@@ -2,9 +2,10 @@ const aiService = require('../services/aiService');
 const chatService = require('../services/chatService');
 const userService = require('../services/userService');
 const aiFactory = require('../services/aiStrategies/aiFactory');
+const { UserGroup, Role, User } = require('../models');
 const catchAsync = require('../utils/catchAsync');
 const streamManager = require('../services/streamManager');
-const { stream } = require('pdf-parse-new');
+const { redactSecrets } = require('../utils/aiGuardrails');
 
 const cleanBase64Images = (text) => {
     if (!text) return text;
@@ -31,18 +32,48 @@ const aiController = {
         });
 
         try {
-            const { message, sessionId, model, isPing } = req.body;
+            const { message, sessionId, model, isPing, chatType = 'personal', groupId = null } = req.body;
             const files = req.files || [];
 
             const userId = req.user.id;
             const userKeys = await userService.getUserApiKeys(userId);
             const customGroqKey = userKeys.groq_api_key;
-            const customFlowiseUrl = userKeys.flowise_api_url;
+            const customGeminiKey = userKeys.gemini_api_key;
+            const customOpenRouterKey = userKeys.openrouter_api_key;
 
             if (isPing) {
                 const groqReady = !!(customGroqKey?.trim() || (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim() !== ''));
-                const flowiseReady = !!(customFlowiseUrl?.trim() || (process.env.FLOWISE_API_URL && process.env.FLOWISE_API_URL.trim() !== ''));
-                return res.status(200).json({ ready: groqReady, flowiseReady: flowiseReady });
+                const geminiReady = !!(customGeminiKey?.trim() || (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== ''));
+                const openrouterReady = !!(customOpenRouterKey?.trim() || (process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY.trim() !== ''));
+                return res.status(200).json({
+                    ready: groqReady || geminiReady || openrouterReady,
+                    groqReady,
+                    geminiReady,
+                    openrouterReady
+                });
+            }
+
+            const userPerms = req.userPermissions || [];
+
+            if (chatType === 'internal') {
+                if (!userPerms.includes('INTERNAL_CHAT')) {
+                    return res.status(403).json({ message: 'Bạn không có quyền sử dụng Chatbot nội bộ.' });
+                }
+                if (!groupId) {
+                    return res.status(400).json({ message: 'Vui lòng chọn nhóm chat nội bộ.' });
+                }
+                const userRecord = await User.findByPk(userId, { include: [{ model: Role, attributes: ['name'] }] });
+                const isAdmin = userRecord?.Role?.name === 'Admin';
+                if (!isAdmin) {
+                    const membership = await UserGroup.findOne({ where: { user_id: userId, group_id: groupId } });
+                    if (!membership) {
+                        return res.status(403).json({ message: 'Bạn không thuộc nhóm chat nội bộ này.' });
+                    }
+                }
+            } else {
+                if (!userPerms.includes('PERSONAL_CHAT') && !userPerms.includes('CHAT')) {
+                    return res.status(403).json({ message: 'Bạn không có quyền sử dụng Chatbot cá nhân.' });
+                }
             }
 
             if (!message && files.length === 0) {
@@ -65,7 +96,15 @@ const aiController = {
                 aiService.processChatAttachment(files, message, cleanMessage, model)
             ]);
 
-            aiProcessData = await chatService.prepareChatSessionAndMessage(userId, sessionId, cleanMessage, fileData.messageToSave, parsedEditIndex, customGroqKey);
+            aiProcessData = await chatService.prepareChatSessionAndMessage(
+                userId,
+                sessionId,
+                cleanMessage,
+                fileData.messageToSave,
+                parsedEditIndex,
+                customGroqKey,
+                { chatType, groupId }
+            );
             const { currentSessionId, userMessageRecord } = aiProcessData;
 
             res.setHeader('Content-Type', 'text/event-stream');
@@ -86,17 +125,21 @@ const aiController = {
 
             const strategyParams = {
                 model,
+                chatType,
+                groupId,
                 userId,
                 currentSessionId,
                 processedMessage: fileData.processedMessage,
-                flowiseUploads: fileData.flowiseUploads,
-                customFlowiseUrl,
+                rawQuestion: cleanMessage,
+                geminiInlineUploads: fileData.geminiInlineUploads,
                 customGroqKey,
+                customGeminiKey,
+                customOpenRouterKey,
                 cleanBase64Images,
                 t: req.t
             };
 
-            const chatStrategy = aiFactory.getChatStrategy(model);
+            const chatStrategy = aiFactory.getChatStrategy(model, { chatType, groupId });
             const stream = chatStrategy.generateStream(strategyParams);
 
             for await (const event of stream) {
@@ -113,19 +156,17 @@ const aiController = {
                     aiResponse += `\n\n*(Lỗi: ${event.error.trim()})*`;
                     break;
                 }
-                
-                if (event.flowiseUnavailable) {
-                    streamManager.emitFlowiseUnavailable(currentSessionId);
-                    if (!clientDisconnected) {
-                        sendSSE(res, 'warning', { code: 'FLOWISE_UNAVAILABLE' });
-                    }
+
+                if (event.sources && !clientDisconnected) {
+                    sendSSE(res, 'sources', { sources: event.sources });
                 }
                 
                 if (event.chunk) {
-                    aiResponse += event.chunk;
-                    streamManager.emitChunk(currentSessionId, event.chunk);
+                    const safeChunk = redactSecrets(event.chunk);
+                    aiResponse += safeChunk;
+                    streamManager.emitChunk(currentSessionId, safeChunk);
                     if (!clientDisconnected) {
-                        sendSSE(res, 'chunk', { content: event.chunk });
+                        sendSSE(res, 'chunk', { content: safeChunk });
                     }
                 }
             }
@@ -250,8 +291,17 @@ const aiController = {
         const userId = req.user.id;
         const userKeys = await userService.getUserApiKeys(userId);
         const customGroqKey = userKeys.groq_api_key;
-        const models = await aiService.getAvailableModels(customGroqKey);
-        return res.status(200).json(models);
+        let groqModels = [];
+        try {
+            groqModels = await aiService.getAvailableModels(customGroqKey);
+        } catch (err) {
+            console.warn('Could not fetch Groq models (using fallback on client):', err.message);
+        }
+        return res.status(200).json({
+            groq: groqModels,
+            gemini: aiFactory.geminiStrategy.getModels(),
+            openrouter: aiFactory.openrouterStrategy.getModels()
+        });
     })
 };
 

@@ -1,4 +1,4 @@
-const { Group, UserGroup, Permission, GroupPermission, User } = require('../models');
+const { Group, UserGroup, Permission, GroupPermission, User, DocumentStore, GroupDocumentStore } = require('../models');
 const cacheHelper = require('../utils/cacheHelper');
 const { Sequelize } = require('sequelize');
 const AppError = require('../utils/AppError');
@@ -19,7 +19,7 @@ const invalidateGroupUsersCache = async (groupId, additionalUserIds = []) => {
 
 const groupService = {
     createGroup: async (groupData) => {
-        const { name, description, userIds, permissions, entityType = 'users' } = groupData;
+        const { name, description, userIds, permissions, permissionKeys, documentStoreIds, entityType = 'users' } = groupData;
 
         if (!name || !name.trim()) {
             throw new AppError('group.nameRequired', 'BAD_REQUEST');
@@ -38,39 +38,60 @@ const groupService = {
         try {
             newGroup = await Group.create({ name: trimmedName, description: cleanDescription }, { transaction });
 
-            let keysToFind = ['CHAT'];
-            const prefix = entityType === 'groups' ? 'GROUP' : 'USER';
-
-            if (permissions) {
+            let keysToFind = [];
+            if (Array.isArray(permissionKeys)) {
+                keysToFind = [...new Set(permissionKeys.filter(Boolean))];
+            } else if (permissions) {
+                const prefix = entityType === 'groups' ? 'GROUP' : 'USER';
                 if (permissions.create) keysToFind.push(`${prefix}_C`);
                 if (permissions.read) keysToFind.push(`${prefix}_R`);
                 if (permissions.update) keysToFind.push(`${prefix}_U`);
                 if (permissions.delete) keysToFind.push(`${prefix}_D`);
+                if (permissions.internalChat !== false) keysToFind.push('INTERNAL_CHAT');
+                if (permissions.personalChat) keysToFind.push('PERSONAL_CHAT', 'CHAT');
+                if (permissions.docstoreView) keysToFind.push('DOCSTORE_VIEW');
+                if (permissions.docstoreCreate) keysToFind.push('DOCSTORE_CREATE');
+                if (permissions.docstoreUpdate) keysToFind.push('DOCSTORE_UPDATE');
+                if (permissions.docstoreDelete) keysToFind.push('DOCSTORE_DELETE');
+                keysToFind = [...new Set(keysToFind)];
             } else {
-                keysToFind = ['CHAT', `${prefix}_C`, `${prefix}_R`, `${prefix}_U`, `${prefix}_D`];
+                keysToFind = ['INTERNAL_CHAT'];
             }
 
-            const assignedPermissions = await Permission.findAll({
-                where: {
-                    permission_key: keysToFind
-                },
-                attributes: ['id']
-            });
+            if (keysToFind.length > 0) {
+                const assignedPermissions = await Permission.findAll({
+                    where: { permission_key: keysToFind },
+                    attributes: ['id']
+                });
 
-            if (assignedPermissions.length > 0) {
-                const groupPermissionRecords = assignedPermissions.map(p => ({
-                    group_id: newGroup.id,
-                    permission_id: p.id
-                }));
-                await GroupPermission.bulkCreate(groupPermissionRecords, { transaction });
+                if (assignedPermissions.length > 0) {
+                    const groupPermissionRecords = assignedPermissions.map(p => ({
+                        group_id: newGroup.id,
+                        permission_id: p.id
+                    }));
+                    await GroupPermission.bulkCreate(groupPermissionRecords, { transaction });
+                }
             }
 
             if (Array.isArray(userIds) && userIds.length > 0) {
-                const userGroupRecords = userIds.map(userId => ({
+                const userGroupRecords = [...new Set(userIds)].map(userId => ({
                     group_id: newGroup.id,
                     user_id: userId
                 }));
                 await UserGroup.bulkCreate(userGroupRecords, { transaction });
+            }
+
+            if (Array.isArray(documentStoreIds) && documentStoreIds.length > 0) {
+                const uniqueStoreIds = [...new Set(documentStoreIds)];
+                await GroupDocumentStore.bulkCreate(
+                    uniqueStoreIds.map(storeId => ({
+                        group_id: newGroup.id,
+                        store_id: storeId,
+                        top_k: 5,
+                        return_source_documents: true
+                    })),
+                    { transaction, ignoreDuplicates: true }
+                );
             }
 
             await transaction.commit();
@@ -101,11 +122,19 @@ const groupService = {
                     ]
                 ]
             },
-            include: [{
-                model : Permission,
-                attributes: ['permission_key'],
-                through: { attributes: [] }
-            }],
+            include: [
+                {
+                    model: Permission,
+                    attributes: ['permission_key'],
+                    through: { attributes: [] }
+                },
+                {
+                    model: DocumentStore,
+                    as: 'documentStores',
+                    attributes: ['id', 'name', 'status'],
+                    through: { attributes: ['top_k', 'description', 'return_source_documents'] }
+                }
+            ],
             order: [['created_at', 'DESC']],
             limit,
             offset,
@@ -114,40 +143,39 @@ const groupService = {
 
         const groupsWithPerms = result.rows.map(g => {
             const groupData = g.get({ plain: true });
-            const permissions = { create: false, read: false,
-                update: false, delete:false};
-            
-            let entityType = 'users';
-
-            if (groupData.Permissions) {
-                groupData.Permissions.forEach(p => {
-                    const key = p.permission_key;
-                    if (key?.endsWith('_C')) permissions.create = true;
-                    if (key?.endsWith('_R')) permissions.read = true;
-                    if (key?.endsWith('_U')) permissions.update = true;
-                    if (key?.endsWith('_D')) permissions.delete = true;
-                    if (key?.startsWith('GROUP_')) entityType = 'groups';
-                    if (key?.startsWith('USER_')) entityType = 'users';
-                });
-            }
+            const permissionKeys = (groupData.Permissions || []).map(p => p.permission_key).filter(Boolean);
+            const documentStores = groupData.documentStores || [];
             delete groupData.Permissions;
-                return {
-                    ...groupData,
-                    permissions,
-                    entityType
-                };
-            });
+            return {
+                ...groupData,
+                permissionKeys,
+                documentStores
+            };
+        });
             
         return { count: result.count, rows: groupsWithPerms };
     },
 
     getGroupById: async (id) => {
         const group = await Group.findByPk(id, {
-            include: [{
-                model: User,
-                attributes: ['id', 'full_name', 'email'],
-                through: { attributes: [] }
-            }]
+            include: [
+                {
+                    model: User,
+                    attributes: ['id', 'full_name', 'email'],
+                    through: { attributes: [] }
+                },
+                {
+                    model: Permission,
+                    attributes: ['permission_key'],
+                    through: { attributes: [] }
+                },
+                {
+                    model: DocumentStore,
+                    as: 'documentStores',
+                    attributes: ['id', 'name', 'status'],
+                    through: { attributes: ['top_k', 'description', 'return_source_documents'] }
+                }
+            ]
         });
 
         if (!group) {
@@ -156,13 +184,16 @@ const groupService = {
 
         const groupData = group.get({ plain: true });
         groupData.members = groupData.Users || [];
+        groupData.permissionKeys = (groupData.Permissions || []).map(p => p.permission_key).filter(Boolean);
+        groupData.documentStores = groupData.documentStores || [];
         delete groupData.Users;
+        delete groupData.Permissions;
 
         return groupData;
     },
 
     updateGroup: async (id, groupData) => {
-        const { name, description, permissions, entityType = 'users', userIds } = groupData;
+        const { name, description, permissions, permissionKeys, documentStoreIds, entityType = 'users', userIds } = groupData;
 
         const group = await Group.findByPk(id);
 
@@ -186,24 +217,63 @@ const groupService = {
 
             await group.save({ transaction });
 
-            if (permissions) {
-                let keysToFind = ['CHAT'];
-                const prefix = entityType === 'groups' ? 'GROUP' : 'USER';
-                if (permissions.create) keysToFind.push(`${prefix}_C`);
-                if (permissions.read) keysToFind.push(`${prefix}_R`);
-                if (permissions.update) keysToFind.push(`${prefix}_U`);
-                if (permissions.delete) keysToFind.push(`${prefix}_D`);
-
-                const assignedPermissions = await Permission.findAll({
-                    where: { permission_key: keysToFind },
-                    attributes: ['id']
-                });
+            if (Array.isArray(permissionKeys) || permissions) {
+                let keysToFind = [];
+                if (Array.isArray(permissionKeys)) {
+                    keysToFind = [...new Set(permissionKeys.filter(Boolean))];
+                } else {
+                    const prefix = entityType === 'groups' ? 'GROUP' : 'USER';
+                    if (permissions.create) keysToFind.push(`${prefix}_C`);
+                    if (permissions.read) keysToFind.push(`${prefix}_R`);
+                    if (permissions.update) keysToFind.push(`${prefix}_U`);
+                    if (permissions.delete) keysToFind.push(`${prefix}_D`);
+                    if (permissions.internalChat) keysToFind.push('INTERNAL_CHAT');
+                    if (permissions.personalChat) keysToFind.push('PERSONAL_CHAT', 'CHAT');
+                    if (permissions.docstoreView) keysToFind.push('DOCSTORE_VIEW');
+                    if (permissions.docstoreCreate) keysToFind.push('DOCSTORE_CREATE');
+                    if (permissions.docstoreUpdate) keysToFind.push('DOCSTORE_UPDATE');
+                    if (permissions.docstoreDelete) keysToFind.push('DOCSTORE_DELETE');
+                    keysToFind = [...new Set(keysToFind)];
+                }
 
                 await GroupPermission.destroy({ where: { group_id: id }, transaction });
-                if (assignedPermissions.length > 0) {
-                    await GroupPermission.bulkCreate(
-                        assignedPermissions.map(p => ({ group_id: id, permission_id: p.id })),
-                        { transaction }
+                if (keysToFind.length > 0) {
+                    const assignedPermissions = await Permission.findAll({
+                        where: { permission_key: keysToFind },
+                        attributes: ['id']
+                    });
+
+                    if (assignedPermissions.length > 0) {
+                        await GroupPermission.bulkCreate(
+                            assignedPermissions.map(p => ({ group_id: id, permission_id: p.id })),
+                            { transaction }
+                        );
+                    }
+                }
+            }
+
+            if (Array.isArray(documentStoreIds)) {
+                const uniqueStoreIds = [...new Set(documentStoreIds)];
+                const existingLinks = await GroupDocumentStore.findAll({ where: { group_id: id }, transaction });
+                const existingMap = new Map(existingLinks.map(l => [l.store_id, l]));
+
+                // Remove unchecked stores
+                const toRemove = existingLinks.filter(l => !uniqueStoreIds.includes(l.store_id)).map(l => l.id);
+                if (toRemove.length > 0) {
+                    await GroupDocumentStore.destroy({ where: { id: toRemove }, transaction });
+                }
+
+                // Add newly checked stores (preserve existing top_k/description for kept stores)
+                const toAdd = uniqueStoreIds.filter(sid => !existingMap.has(sid));
+                if (toAdd.length > 0) {
+                    await GroupDocumentStore.bulkCreate(
+                        toAdd.map(storeId => ({
+                            group_id: id,
+                            store_id: storeId,
+                            top_k: 5,
+                            return_source_documents: true
+                        })),
+                        { transaction, ignoreDuplicates: true }
                     );
                 }
             }
@@ -211,7 +281,7 @@ const groupService = {
             if (Array.isArray(userIds)) {
                 await UserGroup.destroy({ where: { group_id: id }, transaction });
                 if (userIds.length > 0) {
-                    const records = userIds.map(uid => ({ group_id: id, user_id: uid }));
+                    const records = [...new Set(userIds)].map(uid => ({ group_id: id, user_id: uid }));
                     await UserGroup.bulkCreate(records, { transaction });
                 }
             }
