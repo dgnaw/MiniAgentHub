@@ -2,7 +2,7 @@ const aiService = require('../services/aiService');
 const chatService = require('../services/chatService');
 const userService = require('../services/userService');
 const aiFactory = require('../services/aiStrategies/aiFactory');
-const { UserGroup, Role, User } = require('../models');
+const { UserGroup, Role, User, ChatSession } = require('../models');
 const catchAsync = require('../utils/catchAsync');
 const streamManager = require('../services/streamManager');
 const { redactSecrets } = require('../utils/aiGuardrails');
@@ -118,7 +118,7 @@ const aiController = {
 
             aiResponse = "";
             
-            streamManager.addStream(currentSessionId);
+            streamManager.addStream(currentSessionId, userId);
             if (sessionId !== currentSessionId) {
                 streamManager.setNewSessionId(currentSessionId, currentSessionId);
             }
@@ -243,6 +243,18 @@ const aiController = {
         
         if (!streamData) {
             return res.status(404).json({ message: 'Stream not found or already completed' });
+        }
+
+        if (streamData.userId && String(streamData.userId) !== String(req.user.id)) {
+            return res.status(403).json({ message: req.t('auth.forbidden') });
+        }
+
+        const ownedSession = await ChatSession.findOne({
+            where: { id: sessionId, user_id: req.user.id },
+            attributes: ['id']
+        });
+        if (!ownedSession) {
+            return res.status(403).json({ message: req.t('auth.forbidden') });
         }
 
         res.setHeader('Content-Type', 'text/event-stream');

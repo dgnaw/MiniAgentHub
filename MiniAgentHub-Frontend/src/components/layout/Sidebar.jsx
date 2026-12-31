@@ -23,6 +23,7 @@ function Sidebar() {
   const generatingSessions = useGenerationStore((state) => state.generatingSessions);
   const { chatType, activeGroup, myGroups, setPersonalMode, setInternalGroup, setMyGroups } = useChatModeStore();
   const [isInternalExpanded, setIsInternalExpanded] = useState(true);
+  const [isAdminExpanded, setIsAdminExpanded] = useState(true);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -211,12 +212,12 @@ function Sidebar() {
     setConfirmConfig({ isOpen: true, type: 'logout', data: null });
   };
 
-  const getNavClass = (path) => {
+  const getNavClass = (path, compact = false) => {
     const isActive = location.pathname === path;
     const baseClass = isActive 
       ? "bg-blue-50 dark:bg-[#1a233a] text-blue-600 dark:text-blue-400"
       : "text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a] hover:text-gray-900 dark:hover:text-gray-200";
-    return `flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-4' : 'px-4'} w-full py-3 rounded-lg cursor-pointer transition-colors ${baseClass}`;
+    return `flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-3' : 'px-3'} w-full ${compact ? 'py-2' : 'py-2.5'} rounded-lg cursor-pointer transition-colors ${baseClass}`;
   };
 
   const handleDeleteSession = async (e, sessionId) => {
@@ -305,14 +306,14 @@ function Sidebar() {
         <div className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40" onClick={() => setIsMobileOpen(false)} />
       )}
 
-      <div className={`fixed inset-y-0 left-0 z-50 transform ${isMobileOpen ? 'translate-x-0' : '-translate-x-full'} lg:relative lg:translate-x-0 transition-all duration-300 ${isCollapsed ? 'w-80 lg:w-20' : 'w-80'} bg-white dark:bg-[#0d0d0d] border-r border-gray-200 dark:border-gray-800 h-screen flex flex-col text-gray-900 dark:text-white shrink-0`}>
-      <div className="p-6 flex-1 flex flex-col min-h-0">
-        <div className={`flex items-center ${isCollapsed ? 'lg:justify-center justify-between' : 'justify-between'} mb-8 shrink-0`}>
-          <h2 className={`text-xl font-bold text-gray-900 dark:text-white tracking-wide truncate ${isCollapsed ? 'lg:hidden' : ''}`}>Agent Hub</h2>
+      <div className={`fixed inset-y-0 left-0 z-50 transform ${isMobileOpen ? 'translate-x-0' : '-translate-x-full'} lg:relative lg:translate-x-0 transition-all duration-300 ${isCollapsed ? 'w-80 lg:w-20' : 'w-72'} bg-white dark:bg-[#0d0d0d] border-r border-gray-200 dark:border-gray-800 h-[100dvh] flex flex-col text-gray-900 dark:text-white shrink-0`}>
+      <div className="px-4 pt-5 pb-3 flex items-center justify-between shrink-0">
+        <div className={`flex items-center w-full ${isCollapsed ? 'lg:justify-center justify-between' : 'justify-between'}`}>
+          <h2 className={`text-xl font-bold text-gray-900 dark:text-white tracking-wide truncate px-1 ${isCollapsed ? 'lg:hidden' : ''}`}>Agent Hub</h2>
           <div className="flex items-center gap-2">
             <button 
               onClick={toggleSidebar}
-              className={`hidden lg:flex p-2 rounded-xl text-gray-500 hover:bg-gray-100 dark:hover:bg-[#26272b] transition-colors ${isCollapsed ? '' : '-mr-2'}`}
+              className="hidden lg:flex p-2 rounded-xl text-gray-500 hover:bg-gray-100 dark:hover:bg-[#26272b] transition-colors"
               title={isCollapsed ? "Mở rộng Sidebar" : "Thu gọn Sidebar"}
             >
               {isCollapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
@@ -322,23 +323,34 @@ function Sidebar() {
             </button>
           </div>
         </div>
-        
-        <nav className="space-y-1 flex flex-col flex-1 min-h-0">
+      </div>
+
+      <nav
+        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-4 space-y-1"
+        onScroll={(e) => {
+          if (activeMenuId) setActiveMenuId(null);
+          const bottom = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 60;
+          if (bottom && hasMore && !isLoadingMore && isHistoryExpanded && sessions.length > 0) {
+            setIsLoadingMore(true);
+            setPage(p => p + 1);
+          }
+        }}
+      >
           {(user?.role === 'Admin' || permissions.includes('PERSONAL_CHAT') || permissions.includes('CHAT')) && (
             <div 
               onClick={() => { setPersonalMode(); navigate('/'); setIsMobileOpen(false); }}
-              className={`flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-4' : 'px-4'} w-full py-3 rounded-lg cursor-pointer transition-colors shrink-0 ${(location.pathname === '/' || location.pathname.startsWith('/chat/')) && chatType === 'personal' ? 'bg-blue-50 dark:bg-[#1a233a] text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a] hover:text-gray-900 dark:hover:text-gray-200'}`}
+              className={`flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-3' : 'px-3'} w-full py-2.5 rounded-lg cursor-pointer transition-colors ${(location.pathname === '/' || location.pathname.startsWith('/chat/')) && chatType === 'personal' ? 'bg-blue-50 dark:bg-[#1a233a] text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a] hover:text-gray-900 dark:hover:text-gray-200'}`}
             >
-              <MessageSquare size={20} />
+              <MessageSquare size={18} />
               <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('ragNav.personalChat')}</span>
             </div>
           )}
 
           {myGroups.length > 0 && (user?.role === 'Admin' || permissions.includes('INTERNAL_CHAT')) && (
-            <div className="pt-1 shrink-0">
+            <div className="pt-1">
               <div
                 onClick={() => setIsInternalExpanded(!isInternalExpanded)}
-                className={`flex items-center justify-between ${isCollapsed ? 'lg:justify-center px-2' : 'px-4'} py-2 text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-600 dark:hover:text-gray-300 transition-colors`}
+                className={`flex items-center justify-between ${isCollapsed ? 'lg:justify-center px-2' : 'px-3'} py-1.5 text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-600 dark:hover:text-gray-300 transition-colors`}
               >
                 <span className={`flex items-center gap-1.5 ${isCollapsed ? 'lg:hidden' : ''}`}>
                   <Building2 size={13} className="text-emerald-500" />
@@ -348,7 +360,7 @@ function Sidebar() {
               </div>
 
               {isInternalExpanded && (
-                <div className="space-y-0.5 max-h-40 overflow-y-auto pr-0.5">
+                <div className="space-y-0.5">
                   {myGroups.map((grp) => {
                     const isSelected = (location.pathname === '/' || location.pathname.startsWith('/chat/')) && chatType === 'internal' && activeGroup?.id === grp.id;
                     return (
@@ -360,7 +372,7 @@ function Sidebar() {
                           setIsMobileOpen(false);
                         }}
                         title={t('ragNav.groupStoresTooltip', { name: grp.name, count: grp.indexed_doc_count || 0 })}
-                        className={`flex items-center justify-between gap-2 ${isCollapsed ? 'lg:justify-center lg:px-0 px-4' : 'px-4'} py-2.5 rounded-lg cursor-pointer transition-colors ${isSelected ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a]'}`}
+                        className={`flex items-center justify-between gap-2 ${isCollapsed ? 'lg:justify-center lg:px-0 px-3' : 'px-3'} py-2 rounded-lg cursor-pointer transition-colors ${isSelected ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a]'}`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <Database size={16} className="shrink-0 text-emerald-500" />
@@ -379,56 +391,73 @@ function Sidebar() {
             </div>
           )}
 
-          {(user?.role === 'Admin' || permissions.includes('DOCSTORE_VIEW')) && (
-            <div 
-              onClick={() => { navigate('/document-stores'); setIsMobileOpen(false); }}
-              className={`flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-4' : 'px-4'} w-full py-3 rounded-lg cursor-pointer transition-colors shrink-0 ${location.pathname.startsWith('/document-stores') ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a] hover:text-gray-900 dark:hover:text-gray-200'}`}
-            >
-              <Database size={20} />
-              <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('ragNav.documentStores')}</span>
-            </div>
-          )}
+          {/* Collapsible Management / System Section */}
+          <div className="pt-2 mt-1 border-t border-gray-100 dark:border-gray-800/60">
+            {!isCollapsed && (
+              <div
+                onClick={() => setIsAdminExpanded(!isAdminExpanded)}
+                className="flex items-center justify-between px-3 py-1.5 text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+              >
+                <span>{t('sidebar.management', 'Quản trị & Hệ thống')}</span>
+                {isAdminExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              </div>
+            )}
 
-          {(user?.role === 'Admin' || permissions.includes('USER_R') || permissions.includes('USER_U')) && (
-            <div 
-              onClick={() => { navigate('/users'); setIsMobileOpen(false); }}
-              className={`${getNavClass('/users')} shrink-0`}
-            >
-              <User size={20} />
-              <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.users')}</span>
-            </div>
-          )}
+            {(isAdminExpanded || isCollapsed) && (
+              <div className="space-y-0.5">
+                {(user?.role === 'Admin' || permissions.includes('DOCSTORE_VIEW')) && (
+                  <div 
+                    onClick={() => { navigate('/document-stores'); setIsMobileOpen(false); }}
+                    className={`flex items-center gap-3 ${isCollapsed ? 'lg:justify-center lg:gap-0 lg:px-0 px-3' : 'px-3'} w-full py-2 rounded-lg cursor-pointer transition-colors ${location.pathname.startsWith('/document-stores') ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#1a1a1a] hover:text-gray-900 dark:hover:text-gray-200'}`}
+                  >
+                    <Database size={18} />
+                    <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('ragNav.documentStores')}</span>
+                  </div>
+                )}
 
-          {(user?.role === 'Admin' || permissions.includes('GROUP_R') || permissions.includes('GROUP_U') || permissions.includes('GROUP_C') || permissions.includes('GROUP_D')) && (
-            <div 
-              onClick={() => { navigate('/groups'); setIsMobileOpen(false); }}
-              className={`${getNavClass('/groups')} shrink-0`}
-            >
-              <Users size={20} />
-              <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.group')}</span>
-            </div>
-          )}
+                {(user?.role === 'Admin' || permissions.includes('USER_R') || permissions.includes('USER_U')) && (
+                  <div 
+                    onClick={() => { navigate('/users'); setIsMobileOpen(false); }}
+                    className={getNavClass('/users', true)}
+                  >
+                    <User size={18} />
+                    <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.users')}</span>
+                  </div>
+                )}
 
-          {user?.role === 'Admin' && (
-            <div 
-              onClick={() => { navigate('/audit-logs'); setIsMobileOpen(false); }}
-              className={`${getNavClass('/audit-logs')} shrink-0`}
-            >
-              <ShieldCheck size={20} />
-              <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('auditLogs.menuTitle')}</span>
-            </div>
-          )}
+                {(user?.role === 'Admin' || permissions.includes('GROUP_R') || permissions.includes('GROUP_U') || permissions.includes('GROUP_C') || permissions.includes('GROUP_D')) && (
+                  <div 
+                    onClick={() => { navigate('/groups'); setIsMobileOpen(false); }}
+                    className={getNavClass('/groups', true)}
+                  >
+                    <Users size={18} />
+                    <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.group')}</span>
+                  </div>
+                )}
 
-          <div 
-            onClick={() => { navigate('/settings'); setIsMobileOpen(false); }}
-            className={`${getNavClass('/settings')} shrink-0`}
-          >
-            <Settings size={20} />
-            <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.setting')}</span>
+                {user?.role === 'Admin' && (
+                  <div 
+                    onClick={() => { navigate('/audit-logs'); setIsMobileOpen(false); }}
+                    className={getNavClass('/audit-logs', true)}
+                  >
+                    <ShieldCheck size={18} />
+                    <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('auditLogs.menuTitle')}</span>
+                  </div>
+                )}
+
+                <div 
+                  onClick={() => { navigate('/settings'); setIsMobileOpen(false); }}
+                  className={getNavClass('/settings', true)}
+                >
+                  <Settings size={18} />
+                  <span className={`font-medium text-sm ${isCollapsed ? 'lg:hidden' : ''}`}>{t('sidebar.setting')}</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {sessions.length > 0 && (
-            <div className="mt-4 border-t border-gray-100 dark:border-gray-800/60 pt-4 flex flex-col flex-1 min-h-0">
+            <div className="mt-2 pt-2 border-t border-gray-100 dark:border-gray-800/60">
               <div className={`justify-center w-full ${isCollapsed ? 'hidden lg:flex' : 'hidden'}`}>
                 <button 
                   onClick={(e) => {
@@ -448,35 +477,31 @@ function Sidebar() {
                 </button>
               </div>
 
-              <div className={`flex-col flex-1 min-h-0 ${isCollapsed ? 'flex lg:hidden' : 'flex'}`}>
+              <div className={`flex-col ${isCollapsed ? 'flex lg:hidden' : 'flex'}`}>
                   <div 
-                    className="pb-2 px-4 text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider shrink-0 flex items-center justify-between cursor-pointer hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                    className="py-1.5 px-3 text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider flex items-center justify-between cursor-pointer hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                     onClick={() => setIsHistoryExpanded(!isHistoryExpanded)}
                   >
-                    <span>{t('sidebar.history')}</span>
+                    <span className="flex items-center gap-1.5">
+                      <Clock size={13} className="opacity-70" />
+                      {t('sidebar.history')}
+                      <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-gray-100 dark:bg-[#26272b] text-gray-500 dark:text-gray-400">
+                        {sessions.length}
+                      </span>
+                    </span>
                     {isHistoryExpanded ? <ChevronDown size={14} className="opacity-70" /> : <ChevronRight size={14} className="opacity-70" /> }
                   </div>
                   
                   {isHistoryExpanded && (
-                <div 
-                  className="space-y-1 mb-2 overflow-y-auto pr-1 flex-1"
-                  onScroll={(e) => {
-                    if (activeMenuId) setActiveMenuId(null);
-                    const bottom = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 50;
-                    if (bottom && hasMore && !isLoadingMore) {
-                      setIsLoadingMore(true);
-                      setPage(p => p + 1);
-                    }
-                  }}
-                >
+                <div className="space-y-0.5 mt-1">
                 {sessions.map((session) => (
                   <div 
                     key={session.id}
                     onClick={() => { navigate(`/chat/${session.id}`); setIsMobileOpen(false); }}
-                    className={`relative group ${getNavClass(`/chat/${session.id}`)}`}
+                    className={`relative group ${getNavClass(`/chat/${session.id}`, true)}`}
                     title={session.title}
                   >
-                    <MessageSquare size={16} className="shrink-0 text-gray-400" />
+                    <MessageSquare size={15} className="shrink-0 text-gray-400" />
                     
                     {editingSessionId === session.id ? (
                       <div className={`flex items-center gap-2 flex-1 w-full ${isCollapsed ? 'lg:hidden' : ''}`} onClick={e => e.stopPropagation()}>
@@ -546,8 +571,7 @@ function Sidebar() {
               </div>
             </div>
           )}
-        </nav>
-      </div>
+      </nav>
 
       {user && (
         <div className={`p-4 border-t border-gray-200 dark:border-gray-800 flex items-center ${isCollapsed ? 'lg:justify-center' : 'justify-between'} shrink-0`}>

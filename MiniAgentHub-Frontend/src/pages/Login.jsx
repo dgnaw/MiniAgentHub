@@ -149,19 +149,26 @@ function Login() {
       setResetError(t('login.passwordMismatch'));
       return;
     }
-    if (newPassword.length < 6) {
-      setResetError(t('login.passwordTooShort'));
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(newPassword)) {
+      setResetError('Mật khẩu mới phải có ít nhất 8 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.');
       return;
     }
 
     setIsResettingPassword(true);
     try {
-      const loginData = await axiosClient.post('/login', { email: forgotEmail.trim(), password: tempPassword });
-      await axiosClient.put('/users/change-password', { old_password: tempPassword, new_password: newPassword });
+      await axiosClient.post('/reset-password', {
+        email: forgotEmail.trim(),
+        resetCode: tempPassword.trim(),
+        newPassword
+      });
       toast.success(t('login.changePasswordSuccess'));
+      setEmail(forgotEmail.trim());
+      setPassword('');
       setIsForgotModalOpen(false);
-      setLoginData(loginData.user, loginData.permissions, false);
-      navigate('/');
+      setForgotStep(1);
+      setTempPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
     } catch (err) {
       setResetError(err.response?.data?.message || t('login.changePasswordError'));
     } finally {

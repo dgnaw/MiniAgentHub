@@ -290,7 +290,7 @@ const UserManagement = () => {
               )}
               {(user?.role === 'Admin' || permissions.includes('USER_D')) && (
                 <button 
-                  onClick={handleDeleteSelected}
+                  onClick={() => handleDeleteSelected(false)}
                   disabled={selectedUserIds.length === 0}
                   className={`text-xs font-bold tracking-widest transition-colors ${selectedUserIds.length === 0 ? 'text-gray-600 cursor-not-allowed' : 'text-red-400 hover:text-red-300'}`}
                 >

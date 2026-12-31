@@ -10,7 +10,11 @@ const userController = {
 
         const targetRoleName = role_name || role;
 
-        const result = await userService.createUser({ email, full_name, phone, address, role_id, role_name: targetRoleName, group_ids }, req.language);
+        const result = await userService.createUser(
+            { email, full_name, phone, address, role_id, role_name: targetRoleName, group_ids },
+            req.language,
+            req.user
+        );
         await auditService.log({ req, action: 'USER_CREATE', targetType: 'User', targetId: result.user?.id, details: { email } });
 
         return res.status(201).json({
@@ -47,9 +51,10 @@ const userController = {
             delete updateData.role_name;
             delete updateData.role;
             delete updateData.group_ids;
+            delete updateData.is_active;
         }
 
-        const result = await userService.updateUser(req.params.id, updateData);
+        const result = await userService.updateUser(req.params.id, updateData, req.user);
         await auditService.log({ req, action: 'USER_UPDATE', targetType: 'User', targetId: req.params.id, details: { updatedFields: Object.keys(updateData).filter(k => !k.includes('api_key')) } });
         return res.status(200).json(result);
     }),

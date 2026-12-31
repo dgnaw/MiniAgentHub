@@ -30,6 +30,20 @@ router.post('/forgot-password', forgotPasswordLimiter, [
         .isEmail().withMessage('Email không đúng định dạng.')
 ], handleValidationErrors, authController.forgotPassword);
 
+router.post('/reset-password', authLimiter, [
+    body('email')
+        .trim()
+        .notEmpty().withMessage('Email không được để trống.')
+        .isEmail().withMessage('Email không đúng định dạng.'),
+    body('resetCode')
+        .trim()
+        .notEmpty().withMessage('Mã xác nhận không được để trống.'),
+    body('newPassword')
+        .notEmpty().withMessage('Mật khẩu mới không được để trống.')
+        .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/)
+        .withMessage('Mật khẩu mới phải có ít nhất 8 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.')
+], handleValidationErrors, authController.resetPassword);
+
 router.post('/refresh-token', authController.refreshToken);
 router.post('/logout', authController.logout);
 

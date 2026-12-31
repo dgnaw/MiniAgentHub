@@ -6,12 +6,13 @@ class StreamManager {
         this.activeStreams = new Map();
     }
 
-    addStream(sessionId) {
+    addStream(sessionId, userId = null) {
         if (!this.activeStreams.has(sessionId)) {
             const emitter = new EventEmitter();
             emitter.on('error', () => {});  
             this.activeStreams.set(sessionId, {
                 emitter: emitter,
+                userId: userId ? String(userId) : null,
                 fullText: '', // Khôi phục lại biến in-memory để làm fallback
                 isDone: false,
                 isStopped: false,

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { X } from 'lucide-react';
 import axiosClient from '../../services/axiosClient';
 import { useTranslation } from 'react-i18next';
 import useAuthStore from '../../store/authStore';
 import toast from 'react-hot-toast';
+
+const STRONG_PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
 
 const ChangePasswordModal = ({ isOpen, onClose, isForced = false }) => {
   const [oldPassword, setOldPassword] = useState('');
@@ -17,8 +19,17 @@ const ChangePasswordModal = ({ isOpen, onClose, isForced = false }) => {
   const [isSavingPassword, setIsSavingPassword] = useState(false);
   const [apiError, setApiError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
+  const closeTimerRef = useRef(null);
   
   const [t] = useTranslation();
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -27,7 +38,9 @@ const ChangePasswordModal = ({ isOpen, onClose, isForced = false }) => {
   };
 
   const validateNewPassword = (val, currentOld) => {
-    if (val.length < 6) return t('change-password-modal.errorLength');
+    if (!STRONG_PASSWORD_REGEX.test(val)) {
+      return 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.';
+    }
     if (val === currentOld) return t('change-password-modal.errorSameAsOld');
     return '';
   };
@@ -60,11 +73,10 @@ const ChangePasswordModal = ({ isOpen, onClose, isForced = false }) => {
       setPasswordSuccess(successMsg);
       toast.success(successMsg);
 
-      // If we change password successfully, we should also update the mustChangePassword state if it exists.
       useAuthStore.getState().setMustChangePassword(false);
 
-      setTimeout(() => {
-        handleClose();
+      closeTimerRef.current = setTimeout(() => {
+        resetAndClose();
       }, 2000);
     } catch (error) {
       console.error(error);
@@ -76,7 +88,11 @@ const ChangePasswordModal = ({ isOpen, onClose, isForced = false }) => {
     }
   };
 
-  const handleClose = () => {
+  const resetAndClose = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     setOldPassword('');
     setNewPassword('');
     setConfirmPassword('');
@@ -85,19 +101,25 @@ const ChangePasswordModal = ({ isOpen, onClose, isForced = false }) => {
     setConfirmPasswordError('');
     setApiError('');
     setPasswordSuccess('');
-    useAuthStore.getState().setMustChangePassword(false);
     if (onClose) onClose();
+  };
+
+  const handleClose = () => {
+    if (isForced) return;
+    resetAndClose();
   };
 
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-sm transition-opacity p-4">
       <div className="bg-white dark:bg-[#1a1b20] border border-gray-200 dark:border-[#26272b] rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
-        <button
-          onClick={handleClose}
-          className="absolute top-4 right-4 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
-        >
-          <X size={20} />
-        </button>
+        {!isForced && (
+          <button
+            onClick={handleClose}
+            className="absolute top-4 right-4 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
+          >
+            <X size={20} />
+          </button>
+        )}
 
         <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">{t('change-password-modal.title')}</h3>
         <p className="text-sm text-gray-400 mb-6">{t('change-password-modal.description')}</p>
@@ -168,7 +190,7 @@ const ChangePasswordModal = ({ isOpen, onClose, isForced = false }) => {
             disabled={isSavingPassword}
             className="w-full bg-[#006ecf] hover:bg-[#005bb1] text-white font-semibold py-2.5 rounded-lg mt-4 transition-colors disabled:opacity-50"
           >
-            {isSavingPassword ? t('change-password-modal.saving') : ''}{t('change-password-modal.updatePassword')}
+            {isSavingPassword ? t('change-password-modal.saving') : t('change-password-modal.updatePassword')}
           </button>
         </form>
       </div>

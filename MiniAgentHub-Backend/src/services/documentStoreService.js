@@ -442,9 +442,16 @@ const documentStoreService = {
         return links;
     },
 
-    setGroupDocumentStores: async (groupId, storesConfig = []) => {
+    setGroupDocumentStores: async (userId, groupId, storesConfig = []) => {
         const group = await Group.findByPk(groupId);
         if (!group) throw new AppError('group.notFound', 'NOT_FOUND');
+
+        if (Array.isArray(storesConfig) && storesConfig.length > 0) {
+            const uniqueStoreIds = [...new Set(storesConfig.map((item) => item?.store_id).filter(Boolean))];
+            for (const storeId of uniqueStoreIds) {
+                await assertStoreAccess(userId, storeId);
+            }
+        }
 
         await GroupDocumentStore.destroy({ where: { group_id: groupId } });
 

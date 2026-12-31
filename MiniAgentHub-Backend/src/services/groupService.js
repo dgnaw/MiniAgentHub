@@ -17,8 +17,18 @@ const invalidateGroupUsersCache = async (groupId, additionalUserIds = []) => {
     }
 };
 
+const assertAllowedPermissions = (keysToAssign, callerPermissions, actingUser) => {
+    if (actingUser?.role_name === 'Admin') return;
+    if (!Array.isArray(callerPermissions)) return;
+    const allowedSet = new Set(callerPermissions);
+    const unauthorized = keysToAssign.filter((key) => !allowedSet.has(key));
+    if (unauthorized.length > 0) {
+        throw new AppError('auth.forbidden', 'FORBIDDEN');
+    }
+};
+
 const groupService = {
-    createGroup: async (groupData) => {
+    createGroup: async (groupData, callerPermissions = null, actingUser = null) => {
         const { name, description, userIds, permissions, permissionKeys, documentStoreIds, entityType = 'users' } = groupData;
 
         if (!name || !name.trim()) {
@@ -59,6 +69,7 @@ const groupService = {
             }
 
             if (keysToFind.length > 0) {
+                assertAllowedPermissions(keysToFind, callerPermissions, actingUser);
                 const assignedPermissions = await Permission.findAll({
                     where: { permission_key: keysToFind },
                     attributes: ['id']
@@ -192,7 +203,7 @@ const groupService = {
         return groupData;
     },
 
-    updateGroup: async (id, groupData) => {
+    updateGroup: async (id, groupData, callerPermissions = null, actingUser = null) => {
         const { name, description, permissions, permissionKeys, documentStoreIds, entityType = 'users', userIds } = groupData;
 
         const group = await Group.findByPk(id);
@@ -236,6 +247,7 @@ const groupService = {
                     keysToFind = [...new Set(keysToFind)];
                 }
 
+                assertAllowedPermissions(keysToFind, callerPermissions, actingUser);
                 await GroupPermission.destroy({ where: { group_id: id }, transaction });
                 if (keysToFind.length > 0) {
                     const assignedPermissions = await Permission.findAll({

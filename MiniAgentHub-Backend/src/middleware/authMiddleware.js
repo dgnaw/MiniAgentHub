@@ -1,12 +1,23 @@
 const jwt = require('jsonwebtoken');
-const { Permission, RolePermission, UserGroup, GroupPermission, User } = require('../models');
+const { Permission, RolePermission, UserGroup, GroupPermission, User, Role } = require('../models');
 const AppError = require('../utils/AppError');
 const cacheHelper = require('../utils/cacheHelper');
 
+const PUBLIC_POST_PATHS = new Set([
+    '/api/login',
+    '/api/forgot-password',
+    '/api/reset-password',
+    '/api/refresh-token',
+    '/api/auth/2fa/login-verify'
+]);
+const PUBLIC_SHARED_CHAT_REGEX = /^\/api\/public\/chat-sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const authenticateToken = async (req, res, next) => {
-    const publicPaths = ['/login', '/forgot-password', '/refresh-token', '/auth/2fa/login-verify'];
-    const isPublic = publicPaths.some(p => req.path.endsWith(p)) || req.path.includes('/public/');
-    
+    const cleanPath = (req.path || '').replace(/\/+$/, '') || '/';
+    const isPublic =
+        (req.method === 'POST' && PUBLIC_POST_PATHS.has(cleanPath)) ||
+        (req.method === 'GET' && PUBLIC_SHARED_CHAT_REGEX.test(cleanPath));
+
     if (isPublic) {
         return next();
     }
@@ -26,7 +37,8 @@ const authenticateToken = async (req, res, next) => {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
         const user = await User.findByPk(decoded.id, {
-            attributes: ['id', 'is_active', 'role_id']
+            attributes: ['id', 'is_active', 'role_id'],
+            include: [{ model: Role, attributes: ['name'] }]
         });
 
         if (!user) {
@@ -40,6 +52,7 @@ const authenticateToken = async (req, res, next) => {
         req.user = {
             ...decoded,
             role_id: user.role_id,
+            role_name: user.Role?.name || decoded.role_name || 'User',
             is_active: user.is_active
         };
 

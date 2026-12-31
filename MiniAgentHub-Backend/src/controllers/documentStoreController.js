@@ -114,6 +114,7 @@ const documentStoreController = {
 
     setGroupDocumentStores: catchAsync(async (req, res) => {
         const data = await documentStoreService.setGroupDocumentStores(
+            req.user.id,
             req.params.groupId,
             req.body.stores || []
         );

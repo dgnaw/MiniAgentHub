@@ -38,8 +38,14 @@ const ExportModal = ({ isOpen, session, onClose }) => {
     setIsExporting(true);
 
     try {
-      const res = await axiosClient.get(`/chat-sessions/${session.id}/messages`);
-      const messages = Array.isArray(res) ? res : (res.data || []);
+      const firstPage = await axiosClient.get(`/chat-sessions/${session.id}/messages?page=1&limit=200`);
+      let messages = Array.isArray(firstPage) ? firstPage : (firstPage.data || []);
+      const totalPages = firstPage?.pagination?.totalPages || 1;
+      for (let p = 2; p <= totalPages; p++) {
+        const nextRes = await axiosClient.get(`/chat-sessions/${session.id}/messages?page=${p}&limit=200`);
+        const nextMsgs = Array.isArray(nextRes) ? nextRes : (nextRes.data || []);
+        messages = [...nextMsgs, ...messages];
+      }
       const finalFileName = fileName.trim() || 'export';
 
       if (format === 'json') {
@@ -52,7 +58,8 @@ const ExportModal = ({ isOpen, session, onClose }) => {
         messages.forEach(msg => {
           const role = msg.role === 'ai' ? 'AI' : 'User';
           const content = (msg.content || '').replace(/"/g, '""');
-          const time = msg.createdAt ? new Date(msg.createdAt).toLocaleString() : new Date().toLocaleString();
+          const rawTime = msg.created_at || msg.createdAt;
+          const time = rawTime ? new Date(rawTime).toLocaleString() : new Date().toLocaleString();
           csvContent += `"${role}","${content}","${time}"\n`;
         });
         const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8' });

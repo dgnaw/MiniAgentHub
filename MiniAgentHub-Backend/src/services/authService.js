@@ -13,6 +13,55 @@ const { encrypt, decrypt } = require('../utils/cryptoHelper');
 
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MINUTES = 15;
+const RESET_CODE_TTL_SECONDS = 15 * 60;
+const STRONG_PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+
+// In-memory fallback for password reset codes when Redis is unavailable
+const memoryResetCodes = new Map();
+
+const hashToken = (rawToken) => {
+    return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+};
+
+const timingSafeCompareHex = (a, b) => {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
+        return false;
+    }
+    try {
+        return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+    } catch {
+        return false;
+    }
+};
+
+const storeResetCodeHash = async (normalizedEmail, codeHash) => {
+    const redisKey = `pwdreset:${normalizedEmail}`;
+    await cacheHelper.setex(redisKey, RESET_CODE_TTL_SECONDS, codeHash);
+    memoryResetCodes.set(normalizedEmail, {
+        hash: codeHash,
+        expiresAt: Date.now() + RESET_CODE_TTL_SECONDS * 1000
+    });
+};
+
+const getResetCodeHash = async (normalizedEmail) => {
+    const redisKey = `pwdreset:${normalizedEmail}`;
+    const fromRedis = await cacheHelper.get(redisKey);
+    if (fromRedis) return fromRedis;
+
+    const mem = memoryResetCodes.get(normalizedEmail);
+    if (!mem) return null;
+    if (mem.expiresAt <= Date.now()) {
+        memoryResetCodes.delete(normalizedEmail);
+        return null;
+    }
+    return mem.hash;
+};
+
+const deleteResetCodeHash = async (normalizedEmail) => {
+    const redisKey = `pwdreset:${normalizedEmail}`;
+    await cacheHelper.del(redisKey);
+    memoryResetCodes.delete(normalizedEmail);
+};
 
 const issueAuthSession = async (user) => {
     if (!process.env.JWT_SECRET) {
@@ -31,10 +80,9 @@ const issueAuthSession = async (user) => {
 
     const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1h' });
     const refreshSecret = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
-    const refreshToken = jwt.sign({ id: user.id }, refreshSecret, { expiresIn: '7d' });
+    const refreshToken = jwt.sign({ id: user.id, jti: crypto.randomUUID() }, refreshSecret, { expiresIn: '7d' });
 
-    const salt = await bcrypt.genSalt(10);
-    user.refresh_token = await bcrypt.hash(refreshToken, salt);
+    user.refresh_token = hashToken(refreshToken);
 
     const [rolewithPerms, userWithGroups] = await Promise.all([
         Role.findByPk(user.role_id, {
@@ -296,7 +344,8 @@ const refreshAccessToken = async (refreshToken) => {
         throw new AppError('auth.refreshTokenNotFound', 'FORBIDDEN');
     }
 
-    const isMatch = await bcrypt.compare(refreshToken, user.refresh_token);
+    const incomingHash = hashToken(refreshToken);
+    const isMatch = timingSafeCompareHex(incomingHash, user.refresh_token);
     if (!isMatch) {
         throw new AppError('auth.refreshTokenInvalid', 'FORBIDDEN');
     }
@@ -313,7 +362,11 @@ const refreshAccessToken = async (refreshToken) => {
     };
 
     const newAccessToken = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1h' });
-    return { token: newAccessToken };
+    const newRefreshToken = jwt.sign({ id: user.id, jti: crypto.randomUUID() }, refreshSecret, { expiresIn: '7d' });
+    user.refresh_token = hashToken(newRefreshToken);
+    await user.save();
+
+    return { token: newAccessToken, refreshToken: newRefreshToken };
 };
 
 const logoutUser = async (userId, token) => {
@@ -339,24 +392,23 @@ const logoutUser = async (userId, token) => {
 };
 
 const forgotPassword = async (email, lng = 'vi') => {
-    const user = await User.findOne({ where: { email } });
-    
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const user = await User.findOne({ where: { email: normalizedEmail } })
+        || await User.findOne({ where: { email: String(email || '').trim() } });
+
     if (user && user.is_active) {
-        const tempPassword = crypto.randomBytes(16).toString('hex');
+        const resetCode = crypto.randomBytes(16).toString('hex');
+        const codeHash = hashToken(resetCode);
 
-        const salt = await bcrypt.genSalt(10);
-        const passwordHash = await bcrypt.hash(tempPassword, salt);
-
-        user.password_hash = passwordHash;
-        user.is_first_login = true;
-        await user.save();
+        // Store time-limited single-use reset code WITHOUT overwriting the user's current password
+        await storeResetCodeHash(user.email.toLowerCase(), codeHash);
 
         try {
-            await emailQueue.add('resetPasswordEmail', { 
-                email: user.email, 
-                full_name: user.full_name, 
-                password: tempPassword, 
-                lng 
+            await emailQueue.add('resetPasswordEmail', {
+                email: user.email,
+                full_name: user.full_name,
+                password: resetCode,
+                lng
             });
         } catch (mailError) {
             console.error('Error queuing reset password email:', mailError);
@@ -366,11 +418,50 @@ const forgotPassword = async (email, lng = 'vi') => {
     return { message: 'auth.newPasswordSent' };
 };
 
+const resetPassword = async (email, resetCode, newPassword) => {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const cleanCode = String(resetCode || '').trim();
+
+    if (!normalizedEmail || !cleanCode) {
+        throw new AppError('Mã xác nhận không hợp lệ hoặc đã hết hạn.', 'BAD_REQUEST');
+    }
+
+    if (!newPassword || !STRONG_PASSWORD_REGEX.test(String(newPassword))) {
+        throw new AppError('Mật khẩu mới phải có ít nhất 8 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.', 'BAD_REQUEST');
+    }
+
+    const storedHash = await getResetCodeHash(normalizedEmail);
+    if (!storedHash || !timingSafeCompareHex(hashToken(cleanCode), storedHash)) {
+        throw new AppError('Mã xác nhận không chính xác hoặc đã hết hạn.', 'BAD_REQUEST');
+    }
+
+    const user = await User.findOne({ where: { email: normalizedEmail } })
+        || await User.findOne({ where: { email: String(email || '').trim() } });
+
+    if (!user || !user.is_active) {
+        await deleteResetCodeHash(normalizedEmail);
+        throw new AppError('auth.invalidCredentials', 'UNAUTHORIZED');
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    user.password_hash = await bcrypt.hash(String(newPassword), salt);
+    user.is_first_login = false;
+    user.refresh_token = null;
+    user.failed_login_attempts = 0;
+    user.locked_until = null;
+    await user.save();
+
+    await deleteResetCodeHash(normalizedEmail);
+
+    return { message: 'auth.changePasswordSuccess', userId: user.id, email: user.email };
+};
+
 module.exports = {
     loginUser,
     refreshAccessToken,
     logoutUser,
     forgotPassword,
+    resetPassword,
     setup2FA,
     verifyAndEnable2FA,
     disable2FA,

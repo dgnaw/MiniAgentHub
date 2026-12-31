@@ -112,6 +112,7 @@
 
   "sidebar": {
     "chat": "Chat",
+    "management": "Management & System",
     "users": "Users",
     "group": "Groups",
     "setting": "Settings",

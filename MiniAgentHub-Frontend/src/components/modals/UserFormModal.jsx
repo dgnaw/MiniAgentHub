@@ -119,18 +119,21 @@ const UserFormModal = ({ isOpen, onClose, onSuccess, mode = 'create', initialDat
 
     setIsSubmitting(true);
     try {
-      const payload = {
-        full_name: fullName.trim(),
-        email: email.trim(),
-        role_name: role,
-        role: role,
-        group_ids: selectedGroups.map(g => g.id)
-      };
-
       if (mode === 'create') {
+        const payload = {
+          full_name: fullName.trim(),
+          email: email.trim(),
+          role_name: role,
+          role: role,
+          group_ids: selectedGroups.map(g => g.id)
+        };
         await axiosClient.post('/users', payload);
         toast.success(t('userFormModal.createSuccess'));
       } else {
+        const payload = {
+          full_name: fullName.trim(),
+          group_ids: selectedGroups.map(g => g.id)
+        };
         await axiosClient.put(`/users/${initialData.id}`, payload);
         toast.success(t('userFormModal.updateSuccess'));
       }
@@ -200,8 +203,8 @@ const UserFormModal = ({ isOpen, onClose, onSuccess, mode = 'create', initialDat
                 setEmailError(validateEmail(e.target.value));
               }}
               placeholder={mode === 'create' ? t('userFormModal.emailPlaceholder') : ""}
-              disabled={isReadOnly}
-              className={`w-full bg-white dark:bg-[#131417] border ${emailError ? 'border-red-500' : 'border-gray-300 dark:border-[#26272b] focus:border-[#3b82f6]'} rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none transition-colors`}
+              disabled={isReadOnly || mode === 'update'}
+              className={`w-full bg-white dark:bg-[#131417] border ${emailError ? 'border-red-500' : 'border-gray-300 dark:border-[#26272b] focus:border-[#3b82f6]'} rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none transition-colors ${(isReadOnly || mode === 'update') ? 'opacity-60 cursor-not-allowed' : ''}`}
             />
             {emailError && <p className="text-red-500 dark:text-red-400 text-xs mt-1">{emailError}</p>}
           </div>

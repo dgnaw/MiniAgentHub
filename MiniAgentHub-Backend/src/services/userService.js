@@ -9,29 +9,41 @@ const AppError = require('../utils/AppError');
 const { encrypt, decrypt } = require('../utils/cryptoHelper');
 
 const userService = {
-    createUser: async ({ email, full_name, phone, address, role_id, role_name, group_ids }, lng = 'vi') => {
+    createUser: async ({ email, full_name, phone, address, role_id, role_name, group_ids }, lng = 'vi', actingUser = null) => {
         const existingUser = await User.findOne({ where: { email } });
         if (existingUser) {
             throw new AppError('user.emailExists', 'CONFLICT');
         }
 
         let targetRoleId = role_id;
+        let resolvedRole = null;
 
         if (role_name) {
             const roleRecord = await Role.findOne({ where: { name: role_name } });
-            if (roleRecord) targetRoleId = roleRecord.id;
+            if (roleRecord) {
+                targetRoleId = roleRecord.id;
+                resolvedRole = roleRecord;
+            }
         }
 
         const isValidUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetRoleId);
 
         if (targetRoleId && isValidUUID) {
-            const roleExist = await Role.findByPk(targetRoleId);
+            const roleExist = resolvedRole || await Role.findByPk(targetRoleId);
             if (!roleExist) {
                 throw new AppError('user.roleNotFound', 'NOT_FOUND');
             }
+            resolvedRole = roleExist;
         } else {
             const defaultRole = await Role.findOne({ where: { name: 'User' } });
-            if (defaultRole) targetRoleId = defaultRole.id;
+            if (defaultRole) {
+                targetRoleId = defaultRole.id;
+                resolvedRole = defaultRole;
+            }
+        }
+
+        if (resolvedRole?.name === 'Admin' && actingUser?.role_name !== 'Admin') {
+            throw new AppError('auth.forbidden', 'FORBIDDEN');
         }
 
         const rawPassword = crypto.randomBytes(4).toString('hex');
@@ -206,9 +218,9 @@ const userService = {
         };
     },
 
-    updateUser: async (id, updateData) => {
+    updateUser: async (id, updateData, actingUser = null) => {
         const user = await User.findByPk(id, {
-            include: [{ model: Role, attributes: ['name'] }]
+            include: [{ model: Role, attributes: ['id', 'name'] }]
         });
         if (!user) {
             throw new AppError('user.notFound', 'NOT_FOUND');
@@ -218,25 +230,35 @@ const userService = {
 
         let targetRoleId = role_id;
         const targetRoleName = role_name || role;
-
-        if (user.Role && user.Role.name === 'Admin') {
-            if (targetRoleId || targetRoleName || is_active === false) {
-                throw new AppError('user.cannotDemoteAdmin', 'FORBIDDEN');
-            }
-        }
+        let resolvedRole = null;
 
         if (targetRoleName) {
             const roleRecord = await Role.findOne({ where: { name: targetRoleName } });
-            if (roleRecord) targetRoleId = roleRecord.id;
+            if (roleRecord) {
+                targetRoleId = roleRecord.id;
+                resolvedRole = roleRecord;
+            }
         }
 
         const isValidUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetRoleId);
 
         if (targetRoleId !== undefined && isValidUUID) {
-            const roleExist = await Role.findByPk(targetRoleId);
+            const roleExist = resolvedRole || await Role.findByPk(targetRoleId);
             if (!roleExist) {
                 throw new AppError('user.roleNotFound', 'NOT_FOUND');
             }
+            resolvedRole = roleExist;
+        }
+
+        const isTargetAdmin = user.Role && user.Role.name === 'Admin';
+        const isChangingRole = Boolean(resolvedRole && String(resolvedRole.id) !== String(user.role_id));
+
+        if (isTargetAdmin) {
+            if (is_active === false || (isChangingRole && resolvedRole.name !== 'Admin')) {
+                throw new AppError('user.cannotDemoteAdmin', 'FORBIDDEN');
+            }
+        } else if (resolvedRole?.name === 'Admin' && actingUser?.role_name !== 'Admin') {
+            throw new AppError('auth.forbidden', 'FORBIDDEN');
         }
 
         const transaction = await sequelize.transaction();

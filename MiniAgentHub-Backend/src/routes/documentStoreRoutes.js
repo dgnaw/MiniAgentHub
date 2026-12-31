@@ -71,6 +71,7 @@ router.get(
 );
 router.put(
     '/groups/:groupId/document-stores',
+    checkGroupMembership,
     checkAnyPermission(['GROUP_U', 'DOCSTORE_CREATE', 'DOCSTORE_UPDATE']),
     documentStoreController.setGroupDocumentStores
 );

@@ -110,6 +110,20 @@ const forgotPassword = catchAsync(async (req, res, next) => {
     return res.status(200).json({ message: req.t(result.message) });
 });
 
+const resetPassword = catchAsync(async (req, res, next) => {
+    const { email, resetCode, newPassword } = req.body;
+    const result = await authService.resetPassword(email, resetCode, newPassword);
+    await auditService.log({
+        req,
+        userId: result.userId,
+        userEmail: result.email,
+        action: 'PASSWORD_RESET',
+        targetType: 'User',
+        targetId: result.userId
+    });
+    return res.status(200).json({ message: req.t(result.message) });
+});
+
 const refreshToken = catchAsync(async (req, res, next) => {
     const refreshToken = req.cookies?.agentHub_refreshToken;
     if (!refreshToken) {
@@ -118,15 +132,7 @@ const refreshToken = catchAsync(async (req, res, next) => {
     
     const result = await authService.refreshAccessToken(refreshToken);
 
-    const isProd = process.env.NODE_ENV === 'production';
-    const cookieOptions = {
-        httpOnly: true,
-        secure: isProd,
-        sameSite: 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000
-    };
-
-    res.cookie('agentHub_token', result.token, cookieOptions);
+    setAuthCookies(res, result.token, result.refreshToken);
 
     return res.status(200).json({ message: 'Token refreshed successfully' });
 });
@@ -148,6 +154,7 @@ module.exports = {
     refreshToken,
     logout,
     forgotPassword,
+    resetPassword,
     setup2FA,
     verify2FA,
     disable2FA,
