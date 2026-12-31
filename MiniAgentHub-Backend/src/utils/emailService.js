@@ -13,8 +13,18 @@ const transporter = nodemailer.createTransport({
 
 const BANNER_PATH = path.join(__dirname, '../../../assets/unnamed.jpg');
 
+const escapeHtml = (str) => String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const sendWelcomeEmail = async (toEmail, fullName, rawPassword, lng = 'vi') => {
     const t = i18next.getFixedT(lng);
+    const safeFullName = escapeHtml(fullName);
+    const safeToEmail = escapeHtml(toEmail);
+    const safeRawPassword = escapeHtml(rawPassword);
 
     const mailOptions = {
         from: `"Agent Hub Admin" <${process.env.EMAIL_USER}>`,
@@ -41,7 +51,7 @@ const sendWelcomeEmail = async (toEmail, fullName, rawPassword, lng = 'vi') => {
                         <p style="color: #6da3d4; font-size: 10px; font-weight: 700; letter-spacing: 2px; margin: 0 0 12px 0;">${t('email.welcome.onboardingConfirmed', 'ONBOARDING CONFIRMED')}</p>
                         <h2 style="color: #ffffff; font-size: 22px; margin: 0 0 15px 0; font-weight: 600;">${t('email.welcome.title', 'Your Agent Hub account is ready')}</h2>
                         <p style="color: #9ca3af; font-size: 14px; line-height: 1.6; margin: 0 0 35px 0;">
-                            ${t('email.welcome.greeting', `Hello <strong>{{fullName}}</strong>,<br><br> Your registration is complete. Please use the temporary credentials below to access your new workspace for the first time.`, { fullName })}
+                            ${t('email.welcome.greeting', `Hello <strong>{{fullName}}</strong>,<br><br> Your registration is complete. Please use the temporary credentials below to access your new workspace for the first time.`, { fullName: safeFullName })}
                         </p>
 
                         <div style="background-color: #222222; border: 1px solid #333333; border-radius: 10px; padding: 25px;">
@@ -56,14 +66,14 @@ const sendWelcomeEmail = async (toEmail, fullName, rawPassword, lng = 'vi') => {
                             <div style="margin-bottom: 20px;">
                                 <p style="color: #9ca3af; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; margin: 0 0 8px 0;">${t('email.loginEmail', 'LOGIN EMAIL')}</p>
                                 <div style="background-color: #2a2a2a; padding: 14px 16px; border-radius: 6px; color: #ffffff; font-family: 'Courier New', Courier, monospace; font-size: 14px; border: 1px solid #3a3a3a;">
-                                    ${toEmail}
+                                    ${safeToEmail}
                                 </div>
                             </div>
 
                             <div>
                                 <p style="color: #9ca3af; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; margin: 0 0 8px 0;">${t('email.temporaryPassword', 'TEMPORARY PASSWORD')}</p>
                                 <div style="background-color: #2a2a2a; padding: 14px 16px; border-radius: 6px; color: #ffffff; font-family: 'Courier New', Courier, monospace; font-size: 14px; border: 1px solid #3a3a3a; letter-spacing: 1px;">
-                                    ${rawPassword}
+                                    ${safeRawPassword}
                                 </div>
                             </div>
 
@@ -116,6 +126,9 @@ const sendWelcomeEmail = async (toEmail, fullName, rawPassword, lng = 'vi') => {
 
 const sendResetPasswordEmail = async (toEmail, fullName, rawPassword, lng = 'vi') => {
     const t = i18next.getFixedT(lng);
+    const safeFullName = escapeHtml(fullName);
+    const safeToEmail = escapeHtml(toEmail);
+    const safeRawPassword = escapeHtml(rawPassword);
 
     const mailOptions = {
         from: `"Agent Hub Admin" <${process.env.EMAIL_USER}>`,
@@ -142,7 +155,7 @@ const sendResetPasswordEmail = async (toEmail, fullName, rawPassword, lng = 'vi'
                         <p style="color: #6da3d4; font-size: 10px; font-weight: 700; letter-spacing: 2px; margin: 0 0 12px 0;">${t('email.reset.passwordReset', 'PASSWORD RESET')}</p>
                         <h2 style="color: #ffffff; font-size: 22px; margin: 0 0 15px 0; font-weight: 600;">${t('email.reset.title', 'Your new temporary password')}</h2>
                         <p style="color: #9ca3af; font-size: 14px; line-height: 1.6; margin: 0 0 35px 0;">
-                            ${t('email.reset.greeting', `Hello <strong>{{fullName}}</strong>,<br><br> We received a request to reset the password for your Agent Hub account. Please use the temporary credentials below to log in. You will be asked to create a new, secure password immediately after logging in.`, { fullName })}
+                            ${t('email.reset.greeting', `Hello <strong>{{fullName}}</strong>,<br><br> We received a request to reset the password for your Agent Hub account. Please use the temporary credentials below to log in. You will be asked to create a new, secure password immediately after logging in.`, { fullName: safeFullName })}
                         </p>
 
                         <div style="background-color: #222222; border: 1px solid #333333; border-radius: 10px; padding: 25px;">
@@ -157,14 +170,14 @@ const sendResetPasswordEmail = async (toEmail, fullName, rawPassword, lng = 'vi'
                             <div style="margin-bottom: 20px;">
                                 <p style="color: #9ca3af; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; margin: 0 0 8px 0;">${t('email.loginEmail', 'LOGIN EMAIL')}</p>
                                 <div style="background-color: #2a2a2a; padding: 14px 16px; border-radius: 6px; color: #ffffff; font-family: 'Courier New', Courier, monospace; font-size: 14px; border: 1px solid #3a3a3a;">
-                                    ${toEmail}
+                                    ${safeToEmail}
                                 </div>
                             </div>
 
                             <div>
                                 <p style="color: #9ca3af; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; margin: 0 0 8px 0;">${t('email.temporaryPassword', 'TEMPORARY PASSWORD')}</p>
                                 <div style="background-color: #2a2a2a; padding: 14px 16px; border-radius: 6px; color: #ffffff; font-family: 'Courier New', Courier, monospace; font-size: 14px; border: 1px solid #3a3a3a; letter-spacing: 1px;">
-                                    ${rawPassword}
+                                    ${safeRawPassword}
                                 </div>
                             </div>
 

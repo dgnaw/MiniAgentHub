@@ -126,9 +126,9 @@ const SharedChat = () => {
   };
 
   return (
-    <div className="flex h-screen bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white font-sans overflow-hidden transition-colors relative">
+    <div className="flex h-[100dvh] bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white font-sans overflow-hidden transition-colors relative">
 
-      <Sidebar />
+      {isAuthenticated && <Sidebar />}
 
       <main className="flex-1 flex flex-col relative min-w-0">
 
@@ -230,7 +230,12 @@ const SharedChat = () => {
                                   li: ({ node, ...props }) => <li {...props} />,
                                   strong: ({ node, ...props }) => <strong className="font-semibold text-gray-900 dark:text-white" {...props} />,
                                   pre: PreBlock,
-                                  code: ({node, inline, ...props}) => inline ? <code className="bg-gray-100 dark:bg-[#2b2d31] text-red-600 dark:text-red-400 rounded px-1.5 py-0.5 text-[13px] font-mono border border-gray-200 dark:border-[#383a40]" {...props} /> : <code {...props} />,
+                                  code: ({ node, className, children, ...props }) => {
+                                    const isBlock = /language-/.test(className || '') || String(children || '').includes('\n');
+                                    return !isBlock
+                                      ? <code className="bg-gray-100 dark:bg-[#2b2d31] text-red-600 dark:text-red-400 rounded px-1.5 py-0.5 text-[13px] font-mono border border-gray-200 dark:border-[#383a40]" {...props}>{children}</code>
+                                      : <code className={className} {...props}>{children}</code>;
+                                  },
                                   a: ({node, href, children, ...props}) => {
                                     if (href?.startsWith('/api/uploads/')) {
                                       return (

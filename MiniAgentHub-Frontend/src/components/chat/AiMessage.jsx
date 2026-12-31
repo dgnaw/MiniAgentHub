@@ -74,7 +74,12 @@ const AiMessage = React.memo(({ content, index, setViewedFile }) => {
             li: ({ node, ...props }) => <li {...props} />,
             strong: ({ node, ...props }) => <strong className="font-semibold" {...props} />,
             pre: PreBlock,
-            code: ({ node, inline, ...props }) => inline ? <code className="bg-black/10 dark:bg-white/10 text-red-600 dark:text-red-400 rounded px-1.5 py-0.5 text-sm font-mono" {...props} /> : <code {...props} />,
+            code: ({ node, className, children, ...props }) => {
+              const isBlock = /language-/.test(className || '') || String(children || '').includes('\n');
+              return !isBlock
+                ? <code className="bg-black/10 dark:bg-white/10 text-red-600 dark:text-red-400 rounded px-1.5 py-0.5 text-sm font-mono" {...props}>{children}</code>
+                : <code className={className} {...props}>{children}</code>;
+            },
             a: ({ node, href, children, ...props }) => {
               if (href?.startsWith('/api/uploads/')) {
                 return (
@@ -129,6 +134,6 @@ const AiMessage = React.memo(({ content, index, setViewedFile }) => {
       </div>
     </div>
   );
-}, (prevProps, nextProps) => prevProps.content === nextProps.content);
+}, (prevProps, nextProps) => prevProps.content === nextProps.content && prevProps.index === nextProps.index);
 
 export default AiMessage;

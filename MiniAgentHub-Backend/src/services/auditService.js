@@ -3,9 +3,8 @@ const { AuditLog } = require('../models');
 
 const getClientIp = (req) => {
     if (!req) return null;
-    const forwarded = req.headers?.['x-forwarded-for'];
-    if (forwarded) return String(forwarded).split(',')[0].trim();
-    return req.ip || req.socket?.remoteAddress || null;
+    const rawIp = req.ip || req.socket?.remoteAddress || null;
+    return rawIp ? String(rawIp).substring(0, 80) : null;
 };
 
 const auditService = {

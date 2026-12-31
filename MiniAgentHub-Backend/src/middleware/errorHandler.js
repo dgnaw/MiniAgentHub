@@ -12,13 +12,13 @@ const AppError = require('../utils/AppError');
 
 const errorHandler = (err, req, res, next) => {
     if (err instanceof AppError) {
+        const translatedMsg = req.t ? req.t(err.message, err.params) : err.message;
         if (process.env.NODE_ENV !== 'production') {
-            const translatedMsg = req.t ? req.t(err.message, err.params) : err.message;
             console.warn(`[Client/Auth Error] ${err.errorCode}: ${translatedMsg} (Key: ${err.message})`, err.params || '');
         }
-       const statusCode = HTTP_STATUS_MAP[err.errorCode] || 500;
+        const statusCode = HTTP_STATUS_MAP[err.errorCode] || 500;
         return res.status(statusCode).json({
-            message: req.t(err.message, err.params),
+            message: translatedMsg,
             errorKey: err.message,
         });
     }
@@ -26,6 +26,12 @@ const errorHandler = (err, req, res, next) => {
     if (err.name === 'MulterError') {
         return res.status(400).json({
             message: err.message
+        });
+    }
+
+    if (err.name === 'SequelizeDatabaseError' && err.parent?.code === '22P02') {
+        return res.status(400).json({
+            message: 'Định dạng tham số hoặc ID không hợp lệ.'
         });
     }
 

@@ -34,6 +34,7 @@ const AuditLogsPage = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [email, setEmail] = useState('');
+  const [appliedEmail, setAppliedEmail] = useState('');
   const [action, setAction] = useState('');
   const [status, setStatus] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -45,7 +46,7 @@ const AuditLogsPage = () => {
         page: String(targetPage),
         limit: '25'
       });
-      if (email.trim()) params.set('email', email.trim());
+      if (appliedEmail.trim()) params.set('email', appliedEmail.trim());
       if (action) params.set('action', action);
       if (status) params.set('status', status);
 
@@ -58,7 +59,7 @@ const AuditLogsPage = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [page, email, action, status, t]);
+  }, [page, appliedEmail, action, status, t]);
 
   useEffect(() => {
     fetchLogs(page);
@@ -66,12 +67,14 @@ const AuditLogsPage = () => {
 
   const handleFilterSubmit = (e) => {
     e.preventDefault();
-    setPage(1);
-    fetchLogs(1);
+    setAppliedEmail(email);
+    if (page !== 1) {
+      setPage(1);
+    }
   };
 
   return (
-    <div className="flex h-screen bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white overflow-hidden">
+    <div className="flex h-[100dvh] bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white overflow-hidden">
       <Sidebar />
 
       <main className="flex-1 overflow-y-auto p-6 pt-20 lg:p-8">

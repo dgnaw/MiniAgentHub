@@ -246,6 +246,7 @@
   },
 
   "userManagement": {
+    "tooltipEdit": "Update",
     "title": "User Management",
     "description": "Coordinate your intelligence network. Manage system permissions, roles, and collaboration groups across the entire Mini AgentHub ecosystem.",
     "filter": "Filter",

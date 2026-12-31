@@ -46,7 +46,6 @@ const UserManagement = () => {
       const resData = response;
       if (resData.pagination) {
           setUsers(resData.data);
-          console.log("DEBUG PAGINATION:", resData.pagination);
           setTotalPages(resData.pagination.totalPages);
           setTotalUsers(resData.pagination.total);
       } else {
@@ -86,7 +85,11 @@ const UserManagement = () => {
         try {
           await axiosClient.delete(`/users/${id}${force ? '?force=true' : ''}`);
           toast.success(t('userManagement.deleteSuccess'));
-          fetchUsers();
+          if (users.length === 1 && currentPage > 1) {
+            setCurrentPage((p) => p - 1);
+          } else {
+            fetchUsers();
+          }
         } catch (err) {
           if (!force && err.response?.data?.errorKey === 'user.deleteHasGroups') {
             setTimeout(() => handleDeleteUser(id, true), 300);
@@ -107,6 +110,9 @@ const UserManagement = () => {
   });
 
   const displayedUsers = sortedUsers;
+  const selectableUsers = displayedUsers.filter(
+    (u) => u.id !== user?.id && u.Role?.name !== 'Admin' && u.role_id !== 1
+  );
   const hasPagination = totalPages > 1;
 
   const handleSelectAll = (e) => {
@@ -270,7 +276,7 @@ const UserManagement = () => {
             <div className="flex items-center gap-4">
                <input 
                  type="checkbox" 
-                 checked={displayedUsers.length > 0 && displayedUsers.every(u => selectedUserIds.includes(u.id))}
+                 checked={selectableUsers.length > 0 && selectableUsers.every(u => selectedUserIds.includes(u.id))}
                  onChange={handleSelectAll}
                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#2a2b30] accent-blue-500 cursor-pointer" 
                />

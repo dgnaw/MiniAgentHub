@@ -118,7 +118,6 @@ async function seedAdmin() {
 
             console.log('Admin account created successfully:');
             console.log(`   - Email: ${adminEmail}`);
-            console.log(`   - Password: ${adminPassword}`);
         } else {
             console.log('Admin account already exists, skipping initialization.');
             
@@ -128,6 +127,7 @@ async function seedAdmin() {
         }
     } catch (error) {
         console.error('Error initializing data:', error);
+        throw error;
     }
 }
 

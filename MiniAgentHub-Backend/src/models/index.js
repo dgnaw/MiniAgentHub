@@ -27,14 +27,14 @@ Group.belongsToMany(Permission, { through: GroupPermission, foreignKey: 'group_i
 Permission.belongsToMany(Group, { through: GroupPermission, foreignKey: 'permission_id' });
 
 // AI Chat sessions
-User.hasMany(ChatSession, { foreignKey: 'user_id' });
-ChatSession.belongsTo(User, { foreignKey: 'user_id' });
+User.hasMany(ChatSession, { foreignKey: 'user_id', onDelete: 'CASCADE' });
+ChatSession.belongsTo(User, { foreignKey: 'user_id', onDelete: 'CASCADE' });
 
-Group.hasMany(ChatSession, { foreignKey: 'group_id' });
-ChatSession.belongsTo(Group, { foreignKey: 'group_id' });
+Group.hasMany(ChatSession, { foreignKey: 'group_id', onDelete: 'SET NULL' });
+ChatSession.belongsTo(Group, { foreignKey: 'group_id', onDelete: 'SET NULL' });
 
-ChatSession.hasMany(ChatMessage, { foreignKey: 'session_id' });
-ChatMessage.belongsTo(ChatSession, { foreignKey: 'session_id' });
+ChatSession.hasMany(ChatMessage, { foreignKey: 'session_id', onDelete: 'CASCADE' });
+ChatMessage.belongsTo(ChatSession, { foreignKey: 'session_id', onDelete: 'CASCADE' });
 
 // Legacy GroupDocument kept for backward compatibility
 Group.hasMany(GroupDocument, { foreignKey: 'group_id', onDelete: 'CASCADE' });

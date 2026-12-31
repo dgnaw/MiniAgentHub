@@ -94,10 +94,13 @@ export const useChatHistory = (sessionId, messages, setMessages, isReloadingRef,
 
   const loadMoreMessages = async () => {
     if (isFetchingMore || !hasMoreMessages || !sessionId) return;
+    const requestedSessionId = sessionId;
     setIsFetchingMore(true);
     try {
       const nextPage = chatPage + 1;
-      const res = await axiosClient.get(`/chat-sessions/${sessionId}/messages?page=${nextPage}&limit=50`);
+      const res = await axiosClient.get(`/chat-sessions/${requestedSessionId}/messages?page=${nextPage}&limit=50`);
+      if (currentSessionIdRef.current !== requestedSessionId) return;
+
       const msgList = Array.isArray(res) ? res : (res.data || []);
 
       const newMessages = msgList.map(m => ({ id: m.id, role: m.role, content: m.content }));

@@ -20,6 +20,9 @@ const TwoFactorModal = ({ isOpen, onClose, mode = 'enable', onSuccess }) => {
     if (!isOpen) return;
     setOtp('');
     setPassword('');
+    setShowPassword(false);
+    setQrCodeUrl('');
+    setManualKey('');
     setError('');
     setCopied(false);
 
@@ -42,12 +45,16 @@ const TwoFactorModal = ({ isOpen, onClose, mode = 'enable', onSuccess }) => {
 
   if (!isOpen) return null;
 
-  const handleCopyKey = () => {
+  const handleCopyKey = async () => {
     if (!manualKey) return;
-    navigator.clipboard.writeText(manualKey);
-    setCopied(true);
-    toast.success(t('twoFactor.keyCopied'));
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(manualKey);
+      setCopied(true);
+      toast.success(t('twoFactor.keyCopied'));
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error('Không thể sao chép tự động. Vui lòng bôi đen và copy thủ công.');
+    }
   };
 
   const handleSubmit = async (e) => {

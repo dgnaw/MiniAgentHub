@@ -16,11 +16,21 @@ import { Toaster } from 'react-hot-toast';
 import ChangePasswordModal from './components/modals/ChangePasswordModal';
 import ErrorBoundary from './components/common/ErrorBoundary';
 
-const ProtectedRoute = ({ children }) => {
+const ProtectedRoute = ({ children, requiredRoles = null, requiredPermissions = null }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const user = useAuthStore((state) => state.user);
+  const permissions = useAuthStore((state) => state.permissions) || [];
   
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  const isAdmin = user?.role === 'Admin';
+  if (requiredRoles && !requiredRoles.includes(user?.role)) {
+    return <Navigate to="/" replace />;
+  }
+  if (requiredPermissions && !isAdmin && !requiredPermissions.some((p) => permissions.includes(p))) {
+    return <Navigate to="/" replace />;
   }
 
   return children;
@@ -43,16 +53,18 @@ function App() {
           <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/chat/:id" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
-          <Route path="/groups" element={<ProtectedRoute><GroupManagement /></ProtectedRoute>} />
-          <Route path="/users" element={<ProtectedRoute><UserManagement /></ProtectedRoute>} />
-          <Route path="/audit-logs" element={<ProtectedRoute><AuditLogsPage /></ProtectedRoute>} />
+          <Route path="/groups" element={<ProtectedRoute requiredPermissions={['GROUP_R', 'GROUP_U', 'GROUP_C', 'GROUP_D']}><GroupManagement /></ProtectedRoute>} />
+          <Route path="/users" element={<ProtectedRoute requiredPermissions={['USER_R', 'USER_U', 'USER_C', 'USER_D']}><UserManagement /></ProtectedRoute>} />
+          <Route path="/audit-logs" element={<ProtectedRoute requiredRoles={['Admin']}><AuditLogsPage /></ProtectedRoute>} />
 
           {/* Flowise-style Document Stores (exclusive to Internal Chatbot) */}
-          <Route path="/document-stores" element={<ProtectedRoute><DocumentStoresPage /></ProtectedRoute>} />
-          <Route path="/document-stores/:storeId" element={<ProtectedRoute><DocumentStoreDetailPage /></ProtectedRoute>} />
-          <Route path="/document-stores/:storeId/loader" element={<ProtectedRoute><LoaderPreviewPage /></ProtectedRoute>} />
-          <Route path="/document-stores/:storeId/chunks/:loaderId" element={<ProtectedRoute><StoredChunksPage /></ProtectedRoute>} />
-          <Route path="/document-stores/:storeId/query" element={<ProtectedRoute><RetrievalPlaygroundPage /></ProtectedRoute>} />
+          <Route path="/document-stores" element={<ProtectedRoute requiredPermissions={['DOCSTORE_VIEW', 'DOCSTORE_CREATE', 'DOCSTORE_UPDATE', 'DOCSTORE_DELETE']}><DocumentStoresPage /></ProtectedRoute>} />
+          <Route path="/document-stores/:storeId" element={<ProtectedRoute requiredPermissions={['DOCSTORE_VIEW', 'DOCSTORE_UPDATE', 'DOCSTORE_DELETE']}><DocumentStoreDetailPage /></ProtectedRoute>} />
+          <Route path="/document-stores/:storeId/loader" element={<ProtectedRoute requiredPermissions={['DOCSTORE_UPDATE']}><LoaderPreviewPage /></ProtectedRoute>} />
+          <Route path="/document-stores/:storeId/chunks/:loaderId" element={<ProtectedRoute requiredPermissions={['DOCSTORE_VIEW', 'DOCSTORE_UPDATE']}><StoredChunksPage /></ProtectedRoute>} />
+          <Route path="/document-stores/:storeId/query" element={<ProtectedRoute requiredPermissions={['DOCSTORE_VIEW']}><RetrievalPlaygroundPage /></ProtectedRoute>} />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </ErrorBoundary>

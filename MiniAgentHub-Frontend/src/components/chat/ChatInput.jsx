@@ -13,12 +13,14 @@ const ImagePreview = ({ file, idx, removeFile, setFullScreenImage }) => {
 
   return (
     <div className="relative group shrink-0">
-      <img
-        src={objectUrl}
-        alt="preview"
-        className="h-16 w-16 object-cover rounded-lg border border-gray-200 dark:border-[#333] shadow-sm cursor-zoom-in"
-        onClick={() => setFullScreenImage(objectUrl)}
-      />
+      {objectUrl && (
+        <img
+          src={objectUrl}
+          alt="preview"
+          className="h-16 w-16 object-cover rounded-lg border border-gray-200 dark:border-[#333] shadow-sm cursor-zoom-in"
+          onClick={() => setFullScreenImage(objectUrl)}
+        />
+      )}
       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center cursor-zoom-in pointer-events-none">
         <Eye className="text-white drop-shadow-md" size={16} />
       </div>

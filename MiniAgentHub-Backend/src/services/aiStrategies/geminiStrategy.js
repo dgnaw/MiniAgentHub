@@ -169,8 +169,10 @@ const geminiStrategy = {
         }
 
         if (!response || !response.ok) {
-            if (lastStatus === 400 || lastStatus === 401 || lastStatus === 403) {
+            if (lastStatus === 401 || lastStatus === 403) {
                 yield { error: 'Google Gemini API Key không hợp lệ hoặc bị từ chối quyền truy cập.' };
+            } else if (lastStatus === 400) {
+                yield { error: 'Yêu cầu gửi tới Google Gemini không hợp lệ (400). Vui lòng kiểm tra kích thước tệp đính kèm hoặc thử lại.' };
             } else if (lastStatus === 429) {
                 yield { error: 'Google Gemini API đã chạm giới hạn miễn phí (rate limit). Vui lòng đợi vài giây hoặc chọn model Groq / OpenRouter.' };
             } else if (lastStatus === 503) {

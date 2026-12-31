@@ -225,8 +225,10 @@ const documentStoreService = {
         }
 
         const splitterType = config.splitterType || 'recursive';
-        const chunkSize = parseInt(config.chunkSize, 10) || 1200;
-        const chunkOverlap = parseInt(config.chunkOverlap, 10) || 200;
+        const parsedChunkSize = parseInt(config.chunkSize, 10);
+        const chunkSize = Number.isNaN(parsedChunkSize) ? 1200 : parsedChunkSize;
+        const parsedChunkOverlap = parseInt(config.chunkOverlap, 10);
+        const chunkOverlap = Number.isNaN(parsedChunkOverlap) ? 200 : parsedChunkOverlap;
         const customSeparator = config.customSeparator || '';
 
         const targetDir = path.join(DOCSTORE_UPLOAD_DIR, storeId);

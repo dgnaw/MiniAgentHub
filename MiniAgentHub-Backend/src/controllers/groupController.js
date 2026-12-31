@@ -10,8 +10,8 @@ const groupController = {
     }),
 
     getAllGroups: catchAsync(async (req, res, next) => {
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 1000;
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 1000));
         const result = await groupService.getAllGroups(page, limit);
         
         return res.status(200).json({

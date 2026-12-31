@@ -133,7 +133,7 @@ async def process_file(
 
 
 @router.post("/upsert-chunks", dependencies=[Depends(verify_internal_key)])
-async def upsert_chunks(req: UpsertChunksRequest):
+def upsert_chunks(req: UpsertChunksRequest):
     namespace = f"store:{req.store_id}"
     count = upsert_prebuilt_chunks(
         namespace=namespace,
@@ -149,7 +149,7 @@ async def upsert_chunks(req: UpsertChunksRequest):
 
 
 @router.delete("/stores/{store_id}", dependencies=[Depends(verify_internal_key)])
-async def delete_store(store_id: str):
+def delete_store(store_id: str):
     namespace = f"store:{store_id}"
     vectorstore = connect_to_pgvector()
     delete_store_vectors(vectorstore, namespace)
@@ -157,7 +157,7 @@ async def delete_store(store_id: str):
 
 
 @router.delete("/stores/{store_id}/docs/{doc_id}", dependencies=[Depends(verify_internal_key)])
-async def delete_store_doc(store_id: str, doc_id: str):
+def delete_store_doc(store_id: str, doc_id: str):
     namespace = f"store:{store_id}"
     vectorstore = connect_to_pgvector()
     delete_doc_vectors(vectorstore, namespace, doc_id)
@@ -165,7 +165,7 @@ async def delete_store_doc(store_id: str, doc_id: str):
 
 
 @router.post("/retrieve-multi", dependencies=[Depends(verify_internal_key)])
-async def retrieve_multi_stores(req: RetrieveMultiRequest):
+def retrieve_multi_stores(req: RetrieveMultiRequest):
     namespaces = [f"store:{sid}" for sid in req.store_ids if sid]
     pairs, elapsed_ms = retrieve_multi(req.query, namespaces=namespaces, k=req.top_k)
     chunks_only = [chunk for _, chunk in pairs]
@@ -219,7 +219,7 @@ async def ingest_document(
 
 
 @router.delete("/documents", dependencies=[Depends(verify_internal_key)])
-async def delete_document(req: DeleteDocumentRequest):
+def delete_document(req: DeleteDocumentRequest):
     storage.remove(req.namespace, req.file_name)
     vectorstore = connect_to_pgvector()
     delete_user_file_vectors(vectorstore, user_id=req.namespace, file_name=req.file_name)
@@ -231,7 +231,7 @@ async def delete_document(req: DeleteDocumentRequest):
 
 
 @router.post("/retrieve", dependencies=[Depends(verify_internal_key)])
-async def retrieve_chunks(req: RetrieveRequest):
+def retrieve_chunks(req: RetrieveRequest):
     result = retrieve(req.query, user_id=req.namespace, k=req.top_k)
     context = format_context(result)
     sources = list(dict.fromkeys(c.source for c in result.chunks if c.source))

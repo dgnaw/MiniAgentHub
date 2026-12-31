@@ -10,7 +10,8 @@ const { encrypt, decrypt } = require('../utils/cryptoHelper');
 
 const userService = {
     createUser: async ({ email, full_name, phone, address, role_id, role_name, group_ids }, lng = 'vi', actingUser = null) => {
-        const existingUser = await User.findOne({ where: { email } });
+        const normalizedEmail = String(email || '').trim().toLowerCase();
+        const existingUser = await User.findOne({ where: { email: normalizedEmail } });
         if (existingUser) {
             throw new AppError('user.emailExists', 'CONFLICT');
         }
@@ -46,16 +47,16 @@ const userService = {
             throw new AppError('auth.forbidden', 'FORBIDDEN');
         }
 
-        const rawPassword = crypto.randomBytes(4).toString('hex');
+        const rawPassword = crypto.randomBytes(12).toString('hex');
         const password_hash = await bcrypt.hash(rawPassword, 10);
 
         const transaction = await sequelize.transaction();
         try {
             const newUser = await User.create({
-                email,
-                full_name,
-                phone: phone || null,
-                address: address || null,
+                email: normalizedEmail,
+                full_name: typeof full_name === 'string' ? full_name.trim() : full_name,
+                phone: typeof phone === 'string' ? (phone.trim() || null) : null,
+                address: typeof address === 'string' ? (address.trim() || null) : null,
                 role_id: targetRoleId || null,
                 password_hash
             }, { transaction });
@@ -72,7 +73,7 @@ const userService = {
 
             try {
                 await emailQueue.add('welcomeEmail', { 
-                    email, 
+                    email: normalizedEmail, 
                     full_name, 
                     password: rawPassword, 
                     lng 
@@ -263,13 +264,13 @@ const userService = {
 
         const transaction = await sequelize.transaction();
         try {
-            if (full_name !== undefined) user.full_name = full_name.trim();
-            if (phone !== undefined) user.phone = phone?.trim() || null;
-            if (address !== undefined) user.address = address?.trim() || null;
-            if (is_active !== undefined) user.is_active = is_active;
-            if (groq_api_key !== undefined) user.groq_api_key = groq_api_key?.trim() ? encrypt(groq_api_key.trim()) : null;
-            if (gemini_api_key !== undefined) user.gemini_api_key = gemini_api_key?.trim() ? encrypt(gemini_api_key.trim()) : null;
-            if (openrouter_api_key !== undefined) user.openrouter_api_key = openrouter_api_key?.trim() ? encrypt(openrouter_api_key.trim()) : null;
+            if (typeof full_name === 'string') user.full_name = full_name.trim();
+            if (phone !== undefined) user.phone = typeof phone === 'string' ? (phone.trim() || null) : null;
+            if (address !== undefined) user.address = typeof address === 'string' ? (address.trim() || null) : null;
+            if (is_active !== undefined) user.is_active = Boolean(is_active);
+            if (groq_api_key !== undefined) user.groq_api_key = (typeof groq_api_key === 'string' && groq_api_key.trim()) ? encrypt(groq_api_key.trim()) : null;
+            if (gemini_api_key !== undefined) user.gemini_api_key = (typeof gemini_api_key === 'string' && gemini_api_key.trim()) ? encrypt(gemini_api_key.trim()) : null;
+            if (openrouter_api_key !== undefined) user.openrouter_api_key = (typeof openrouter_api_key === 'string' && openrouter_api_key.trim()) ? encrypt(openrouter_api_key.trim()) : null;
 
             if (targetRoleId !== undefined && isValidUUID) {
                 user.role_id = targetRoleId;
@@ -363,6 +364,7 @@ const userService = {
         const password_hash = await bcrypt.hash(newPassword, 10);
         user.password_hash = password_hash;
         user.is_first_login = false;
+        user.refresh_token = null;
         await user.save();
         return true;
     }

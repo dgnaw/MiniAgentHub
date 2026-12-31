@@ -282,6 +282,7 @@
   },
 
   "userManagement": {
+    "tooltipEdit": "Cập nhật",
     "title": "Quản lý người dùng",
     "description": "Điều phối mạng lưới tình báo của bạn. Quản lý quyền hệ thống, vai trò và nhóm cộng tác trên toàn hệ sinh thái Mini AgentHub.",
     "filter": "Lọc",

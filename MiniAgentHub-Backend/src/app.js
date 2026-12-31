@@ -26,6 +26,7 @@ const path = require('path');
 const { i18next, middleware } = require('./config/i18n');
 const { authenticateToken } = require('./middleware/authMiddleware');
 const errorHandler = require('./middleware/errorHandler');
+const AppError = require('./utils/AppError');
     
 const app = express();
 app.disable('x-powered-by');
@@ -39,7 +40,7 @@ app.use(cors({
             callback(null, true);
         } else {
             console.error(`[CORS Error] Blocked request from unauthorized origin: ${origin}`);
-            callback(new Error('Not allowed by CORS'));
+            callback(new AppError('Not allowed by CORS', 'FORBIDDEN'));
         }
     },
     credentials: true

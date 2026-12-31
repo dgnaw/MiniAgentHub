@@ -11,6 +11,19 @@ const streamManager = require('./streamManager');
 const chatService = {
     prepareChatSessionAndMessage: async (userId, sessionId, cleanMessage, messageToSave, parsedEditIndex, customGroqKey, options = {}) => {
         const { chatType = 'personal', groupId = null } = options;
+
+        let generatedTitle = null;
+        if (!sessionId) {
+            generatedTitle = cleanMessage.substring(0, 30) + (cleanMessage.length > 30 ? "..." : "");
+            try {
+                const aiService = require('./aiService');
+                const aiTitle = await aiService.generateTitle(cleanMessage, customGroqKey);
+                if (aiTitle) generatedTitle = aiTitle;
+            } catch (error) { 
+                console.error('Error generating title in chatService:', error.message);
+            }
+        }
+
         const transaction = await sequelize.transaction();
         try {
             let currentSessionId = sessionId;
@@ -18,20 +31,11 @@ const chatService = {
             let userMessageRecord = null;
 
             if (!currentSessionId) {
-                let title = cleanMessage.substring(0, 30) + (cleanMessage.length > 30 ? "..." : "");
-                try {
-                    const aiService = require('./aiService');
-                    const aiTitle = await aiService.generateTitle(cleanMessage, customGroqKey);
-                    if (aiTitle) title = aiTitle;
-                } catch (error) { 
-                    console.error('Error generating title in chatService:', error.message);
-                }
-
                 const newSession = await ChatSession.create({
                     user_id: userId,
                     chat_type: chatType === 'internal' ? 'internal' : 'personal',
                     group_id: chatType === 'internal' ? groupId : null,
-                    title: title
+                    title: generatedTitle
                 }, { transaction });
                 currentSessionId = newSession.id;
                 isNewSession = true;

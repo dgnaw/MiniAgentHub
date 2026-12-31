@@ -96,6 +96,11 @@ const RetrievalPlaygroundPage = () => {
           )}
 
           <div className="space-y-3">
+            {elapsedMs !== null && results.length === 0 && (
+              <div className="bg-white dark:bg-[#1e1f23] border border-dashed border-gray-300 dark:border-[#333] rounded-xl p-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                Không tìm thấy đoạn văn bản nào phù hợp với câu hỏi này trong Document Store.
+              </div>
+            )}
             {results.map((chunk, idx) => (
               <div
                 key={`${chunk.chunk_id}-${idx}`}

@@ -24,8 +24,8 @@ const userController = {
     }),
 
     getAllUsers: catchAsync(async (req, res, next) => {
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 1000; // Mặc định 1000 để tạm tương thích nếu frontend chưa truyền limit
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 1000));
         const result = await userService.getAllUsers(page, limit);
         return res.status(200).json({
             data: result.rows,

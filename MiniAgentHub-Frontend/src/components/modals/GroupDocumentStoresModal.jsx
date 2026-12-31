@@ -42,6 +42,8 @@ const GroupDocumentStoresModal = ({ isOpen, group, onClose, onSaved }) => {
 
   useEffect(() => {
     if (isOpen && group?.id) {
+      setAllStores([]);
+      setSelectedMap({});
       loadData();
     }
   }, [isOpen, group?.id, loadData]);

@@ -19,6 +19,7 @@ import ThemeToggle from '../components/common/ThemeToggle';
 import { useTranslation } from 'react-i18next';
 import LanguageToggle from '../components/common/LanguageToggle';
 import ChangePasswordModal from '../components/modals/ChangePasswordModal';
+import { messageCache, pageCache } from '../utils/chatCaches';
 import TwoFactorModal from '../components/modals/TwoFactorModal';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../components/modals/ConfirmModal';
@@ -75,6 +76,8 @@ const Settings = () => {
   const executeClearHistory = async () => {
     try {
       await axiosClient.delete('/chat-sessions');
+      messageCache.clear();
+      pageCache.clear();
       window.dispatchEvent(new Event('sessions-cleared'));
       toast.success(t('settings.clearSuccess'));
     } catch (error) {
@@ -99,6 +102,14 @@ const Settings = () => {
   const [isEditingAddress, setIsEditingAddress] = useState(false);
   const [addressInput, setAddressInput] = useState(user?.address || '');
   const [isSavingAddress, setIsSavingAddress] = useState(false);
+
+  useEffect(() => {
+    if (!isEditingPhone) setPhoneInput(user?.phone || '');
+  }, [user?.phone, isEditingPhone]);
+
+  useEffect(() => {
+    if (!isEditingAddress) setAddressInput(user?.address || '');
+  }, [user?.address, isEditingAddress]);
 
   const handleUpdatePhone = async () => {
     if (!user?.id) return;

@@ -61,8 +61,8 @@ const documentStoreController = {
     }),
 
     getLoaderChunks: catchAsync(async (req, res) => {
-        const page = parseInt(req.query.page, 10) || 1;
-        const limit = parseInt(req.query.limit, 10) || 30;
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 30));
         const data = await documentStoreService.getLoaderChunks(
             req.user.id,
             req.params.storeId,

@@ -146,9 +146,13 @@ const Dashboard = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  const prevLastMsgRef = useRef(null);
+
   useEffect(() => {
-    const isNewMessage = messages.length > prevMessagesLengthRef.current;
-    const isUserMessage = isNewMessage && messages[messages.length - 1]?.role === 'user';
+    const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+    const lastMsgChanged = lastMsg && lastMsg !== prevLastMsgRef.current;
+    const isNewMessage = messages.length > prevMessagesLengthRef.current && lastMsgChanged;
+    const isUserMessage = isNewMessage && lastMsg?.role === 'user';
     
     if (isUserMessage) {
       isAutoScrollingRef.current = true;
@@ -156,16 +160,17 @@ const Dashboard = () => {
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 50);
-    } else if (isAutoScrollingRef.current) {
+    } else if (isAutoScrollingRef.current && lastMsgChanged) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
     }
     
     prevMessagesLengthRef.current = messages.length;
+    prevLastMsgRef.current = lastMsg;
   }, [messages, isLoading]);
 
   return (
     <div
-      className="flex h-screen bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white font-sans overflow-hidden transition-colors relative"
+      className="flex h-[100dvh] bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white font-sans overflow-hidden transition-colors relative"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -389,7 +394,7 @@ const Dashboard = () => {
       </main>
 
       {viewedFile && (
-        <aside className="w-[35vw] min-w-[300px] max-w-[600px] h-full flex-shrink-0 z-[40]">
+        <aside className="fixed inset-0 lg:static lg:w-[35vw] lg:min-w-[300px] lg:max-w-[600px] h-full flex-shrink-0 z-[60] lg:z-[40]">
            <DocumentViewerPanel fileInfo={viewedFile} onClose={() => setViewedFile(null)} />
         </aside>
       )}
