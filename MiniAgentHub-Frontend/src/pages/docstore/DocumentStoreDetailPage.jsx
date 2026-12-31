@@ -231,10 +231,13 @@ const DocumentStoreDetailPage = () => {
                             </td>
                             <td className="px-4 py-3.5 text-xs text-gray-600 dark:text-gray-300">
                               <div className="font-semibold">
-                                {loader.splitter_type === 'markdown' ? 'Markdown / Separator' : 'Recursive Character'}
+                                {loader.splitter_type === 'markdown' ? t('docstore.splitterMarkdownShort') : t('docstore.splitterRecursiveShort')}
                               </div>
                               <div className="text-[11px] text-gray-400">
-                                size: {loader.splitter_config?.chunkSize || 1200} · overlap: {loader.splitter_config?.chunkOverlap ?? 200}
+                                {t('docstore.splitterConfigSummary', {
+                                  size: loader.splitter_config?.chunkSize || 1200,
+                                  overlap: loader.splitter_config?.chunkOverlap ?? 200
+                                })}
                               </div>
                             </td>
                             <td className="px-4 py-3.5 font-semibold">{formatNumber(loader.total_chunks)}</td>

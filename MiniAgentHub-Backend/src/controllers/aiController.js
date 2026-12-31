@@ -41,10 +41,13 @@ const aiController = {
             const customGeminiKey = userKeys.gemini_api_key;
             const customOpenRouterKey = userKeys.openrouter_api_key;
 
+            const isAdmin = req.user?.role_name === 'Admin';
+            const allowEnvFallback = isAdmin || chatType === 'internal';
+
             if (isPing) {
-                const groqReady = !!(customGroqKey?.trim() || (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim() !== ''));
-                const geminiReady = !!(customGeminiKey?.trim() || (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== ''));
-                const openrouterReady = !!(customOpenRouterKey?.trim() || (process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY.trim() !== ''));
+                const groqReady = !!(customGroqKey?.trim() || (allowEnvFallback && process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim() !== ''));
+                const geminiReady = !!(customGeminiKey?.trim() || (allowEnvFallback && process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== ''));
+                const openrouterReady = !!(customOpenRouterKey?.trim() || (allowEnvFallback && process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY.trim() !== ''));
                 return res.status(200).json({
                     ready: groqReady || geminiReady || openrouterReady,
                     groqReady,
@@ -103,13 +106,17 @@ const aiController = {
                 fileData.messageToSave,
                 parsedEditIndex,
                 customGroqKey,
-                { chatType, groupId }
+                { chatType, groupId, allowEnvFallback }
             );
             const { currentSessionId, userMessageRecord } = aiProcessData;
 
             res.setHeader('Content-Type', 'text/event-stream');
-            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Cache-Control', 'no-cache, no-transform');
             res.setHeader('Connection', 'keep-alive');
+            res.setHeader('X-Accel-Buffering', 'no');
+            if (typeof res.flushHeaders === 'function') {
+                res.flushHeaders();
+            }
 
             sendSSE(res, 'session', { 
                 sessionId: currentSessionId,
@@ -135,6 +142,7 @@ const aiController = {
                 customGroqKey,
                 customGeminiKey,
                 customOpenRouterKey,
+                allowEnvFallback,
                 cleanBase64Images,
                 t: req.t
             };
@@ -272,8 +280,12 @@ const aiController = {
         }
 
         res.setHeader('Content-Type', 'text/event-stream');
-        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
         res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        if (typeof res.flushHeaders === 'function') {
+            res.flushHeaders();
+        }
 
         sendSSE(res, 'session', { sessionId: streamData.newSessionId || sessionId });
 
@@ -315,18 +327,31 @@ const aiController = {
 
     getModels: catchAsync(async (req, res, next) => {
         const userId = req.user.id;
+        const isAdmin = req.user?.role_name === 'Admin';
+        const chatType = req.query.chatType || 'personal';
+        const allowEnvFallback = isAdmin || chatType === 'internal';
+
         const userKeys = await userService.getUserApiKeys(userId);
         const customGroqKey = userKeys.groq_api_key;
+        const customGeminiKey = userKeys.gemini_api_key;
+        const customOpenRouterKey = userKeys.openrouter_api_key;
+
+        const groqReady = !!(customGroqKey?.trim() || (allowEnvFallback && process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim() !== ''));
+        const geminiReady = !!(customGeminiKey?.trim() || (allowEnvFallback && process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== ''));
+        const openrouterReady = !!(customOpenRouterKey?.trim() || (allowEnvFallback && process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY.trim() !== ''));
+
         let groqModels = [];
-        try {
-            groqModels = await aiService.getAvailableModels(customGroqKey);
-        } catch (err) {
-            console.warn('Could not fetch Groq models (using fallback on client):', err.message);
+        if (groqReady) {
+            try {
+                groqModels = await aiService.getAvailableModels(customGroqKey, allowEnvFallback);
+            } catch (err) {
+                console.warn('Could not fetch Groq models (using fallback on client):', err.message);
+            }
         }
         return res.status(200).json({
-            groq: groqModels,
-            gemini: aiFactory.geminiStrategy.getModels(),
-            openrouter: aiFactory.openrouterStrategy.getModels()
+            groq: groqReady ? groqModels : [],
+            gemini: geminiReady ? aiFactory.geminiStrategy.getModels() : [],
+            openrouter: openrouterReady ? aiFactory.openrouterStrategy.getModels() : []
         });
     })
 };

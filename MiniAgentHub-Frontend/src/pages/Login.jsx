@@ -150,7 +150,7 @@ function Login() {
       return;
     }
     if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(newPassword)) {
-      setResetError('Mật khẩu mới phải có ít nhất 8 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.');
+      setResetError(t('change-password-modal.errorStrongPassword', 'Password must be at least 8 characters with uppercase, lowercase, and a number.'));
       return;
     }
 

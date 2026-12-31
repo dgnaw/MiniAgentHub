@@ -177,10 +177,10 @@ const SharedChat = () => {
                         {isUser ? (
                           (() => {
                             const content = msg.content || '';
-                            const fileRegex = /\[📎 File đính kèm: (.*?)\](?:\((.*?)\))?/g;
+                            const fileRegex = /\[📎 File đính kèm: ([^\n]+?)\]\((\/api\/uploads\/[^)\s]+)\)|\[📎 File đính kèm: ([^\n]+)\](?=\s*(?:\n|$))/g;
                             const fileMatches = [...content.matchAll(fileRegex)];
 
-                            const imgRegex = /!\[(.*?)\]\(([^)]+)\)/g;
+                            const imgRegex = /!\[([^\n]*?)\]\(((?:\/api\/uploads\/|data:image\/|https?:\/\/)[^)\s]+)\)/g;
                             const imgMatches = [...content.matchAll(imgRegex)];
 
                             const contentText = content.replace(fileRegex, '').replace(imgRegex, '').trim();
@@ -208,7 +208,7 @@ const SharedChat = () => {
                                           <div className="p-1.5 bg-white/20 rounded-lg">
                                             <Paperclip size={16} />
                                           </div>
-                                          <span className="text-sm font-medium truncate max-w-[200px]">{match[1]}</span>
+                                          <span className="text-sm font-medium truncate max-w-[200px]">{match[1] || match[3]}</span>
                                         </div>
                                       ))}
                                       {contentText && <span className="whitespace-pre-wrap">{contentText}</span>}

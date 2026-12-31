@@ -30,11 +30,11 @@ const LoaderPreviewPage = () => {
     const size = Number(chunkSize);
     const overlap = Number(chunkOverlap);
     if (!Number.isFinite(size) || size < 100 || size > 8000) {
-      toast.error('Chunk Size phải nằm trong khoảng 100 đến 8000.');
+      toast.error(t('docstore.chunkSizeErr'));
       return false;
     }
     if (!Number.isFinite(overlap) || overlap < 0 || overlap >= size) {
-      toast.error('Chunk Overlap phải >= 0 và nhỏ hơn Chunk Size.');
+      toast.error(t('docstore.chunkOverlapErr'));
       return false;
     }
     return true;
@@ -315,7 +315,7 @@ const LoaderPreviewPage = () => {
         <div className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setExpandedChunk(null)}>
           <div className="bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] rounded-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-[#2e2f36]">
-              <span className="font-bold text-sm">Chunk #{expandedChunk.chunk_no} ({expandedChunk.page_content?.length || 0} {t('docstore.charsUnit')})</span>
+              <span className="font-bold text-sm">{t('docstore.chunkLabel')} #{expandedChunk.chunk_no} ({expandedChunk.page_content?.length || 0} {t('docstore.charsUnit')})</span>
               <button onClick={() => setExpandedChunk(null)} className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10">
                 <X size={16} />
               </button>

@@ -11,6 +11,7 @@
     "updatePassword": "Update Password",
     "errorOld": "Please enter your old password.",
     "errorLength": "New password must be at least 6 characters.",
+    "errorStrongPassword": "New password must be at least 8 characters with uppercase, lowercase, and a number.",
     "errorMatch": "Passwords do not match.",
     "success": "Password changed successfully!",
     "errorChange": "Error changing password.",
@@ -401,6 +402,7 @@
     "groupStoresTooltip": "{{name}} ({{count}} upserted Document Stores)"
   },
   "providers": {
+    "apiKeyNotConfigured": "No API Key configured for {{provider}}.",
     "geminiTitle": "Google Gemini (Free)",
     "geminiSubtitle": "Native image/PDF reading, strong multilingual",
     "groqTitle": "Groq (Free)",
@@ -469,6 +471,18 @@
     "tooltipAttachStores": "Attach Document Stores (RAG)"
   },
   "docstore": {
+    "queryNoResults": "No matching chunks found in this Document Store.",
+    "chunkSizeErr": "Chunk Size must be between 100 and 8000.",
+    "chunkOverlapErr": "Chunk Overlap must be >= 0 and less than Chunk Size.",
+    "chunkLabel": "Chunk",
+    "chunksFallbackTitle": "Chunks",
+    "metadataLabel": "Metadata",
+    "splitterMarkdownShort": "Markdown / Separator",
+    "splitterRecursiveShort": "Recursive Character",
+    "splitterConfigSummary": "size: {{size}} · overlap: {{overlap}}",
+    "topKLabel": "Top K:",
+    "unknownSource": "Unknown source",
+    "scoreLabel": "Score",
     "statusUpserted": "UPSERTED",
     "statusUpserting": "UPSERTING",
     "statusSync": "SYNC (Not Upserted)",

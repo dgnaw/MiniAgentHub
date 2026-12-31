@@ -35,6 +35,12 @@ const ModelSelector = ({
   const allModels = [...groqModels, ...geminiModels, ...openrouterModels];
   const currentModelObj = allModels.find((m) => m.id === selectedModel);
 
+  const getFallbackLabel = () => {
+    if (selectedModel?.startsWith('gemini:')) return 'Gemini';
+    if (selectedModel?.startsWith('openrouter:')) return 'OpenRouter';
+    return 'Groq';
+  };
+
   const renderBadgeIcon = () => {
     if (selectedModel?.startsWith('gemini:')) {
       return <Sparkles size={15} className="text-emerald-500 shrink-0" />;
@@ -83,7 +89,7 @@ const ModelSelector = ({
       >
         {renderBadgeIcon()}
         <span className="truncate max-w-[140px] sm:max-w-none">
-          {currentModelObj?.name || 'Llama 3.1 8B'}
+          {currentModelObj?.name || getFallbackLabel()}
         </span>
         <ChevronDown size={16} className="text-gray-400" />
       </button>
@@ -122,26 +128,46 @@ const ModelSelector = ({
               </div>
 
               <div
-                className={`absolute ${openProvider === provider.key ? 'block' : 'hidden md:group-hover:block'} right-0 top-full mt-2 md:mt-0 md:top-0 md:right-[calc(100%+8px)] w-64 bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] rounded-xl shadow-lg py-1 z-[90] max-h-80 overflow-y-auto`}
+                className={`absolute ${openProvider === provider.key ? 'block' : 'hidden md:group-hover:block'} right-0 top-full mt-2 md:mt-0 md:top-0 md:right-[calc(100%+8px)] w-64 bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] rounded-xl shadow-lg py-1 z-[90] max-h-80 overflow-y-auto custom-scrollbar`}
               >
-                {provider.models.map((model) => (
-                  <div
-                    key={model.id}
-                    onClick={() => {
-                      setSelectedModel(model.id);
-                      setShowModelDropdown(false);
-                      setOpenProvider(null);
-                    }}
-                    className={`px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-[#2a2b30] cursor-pointer text-sm transition-colors ${selectedModel === model.id ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''}`}
-                  >
-                    <div className={`font-medium ${selectedModel === model.id ? provider.colorClass : 'text-gray-700 dark:text-gray-300'}`}>
-                      {model.name}
+                {provider.models.length > 0 ? (
+                  provider.models.map((model) => (
+                    <div
+                      key={model.id}
+                      onClick={() => {
+                        setSelectedModel(model.id);
+                        setShowModelDropdown(false);
+                        setOpenProvider(null);
+                      }}
+                      className={`px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-[#2a2b30] cursor-pointer text-sm transition-colors ${selectedModel === model.id ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''}`}
+                    >
+                      <div className={`font-medium ${selectedModel === model.id ? provider.colorClass : 'text-gray-700 dark:text-gray-300'}`}>
+                        {model.name}
+                      </div>
+                      <div className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 leading-snug">
+                        {model.desc}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 leading-snug">
-                      {model.desc}
-                    </div>
+                  ))
+                ) : (
+                  <div className="px-4 py-3 text-center space-y-2">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      {t('providers.apiKeyNotConfigured', { provider: provider.title })}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowModelDropdown(false);
+                        setOpenProvider(null);
+                        openApiKeyModal(provider.key);
+                      }}
+                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      {t('dashboard.setApiKey')}
+                    </button>
                   </div>
-                ))}
+                )}
               </div>
             </div>
           ))}

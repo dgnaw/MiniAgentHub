@@ -37,8 +37,8 @@ const UserMessage = ({
             <button onClick={() => setEditingIndex(null)} className="px-4 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#2a2b30] rounded-lg transition-colors">{t('chat.cancelEdit')}</button>
             <button onClick={() => {
               const originalContent = msg.content || '';
-              const fileRegex = /\[📎 File đính kèm: (.*?)\](?:\((.*?)\))?/g;
-              const imgRegex = /!\[(.*?)\]\(([^)]+)\)/g;
+              const fileRegex = /\[📎 File đính kèm: ([^\n]+?)\]\((\/api\/uploads\/[^)\s]+)\)|\[📎 File đính kèm: ([^\n]+)\](?=\s*(?:\n|$))/g;
+              const imgRegex = /!\[([^\n]*?)\]\(((?:\/api\/uploads\/|data:image\/|https?:\/\/)[^)\s]+)\)/g;
 
               const files = [...originalContent.matchAll(fileRegex)].map(m => m[0]);
               const imgs = [...originalContent.matchAll(imgRegex)].map(m => m[0]);
@@ -56,10 +56,10 @@ const UserMessage = ({
   }
 
   const content = msg.content || '';
-  const fileRegex = /\[📎 File đính kèm: (.*?)\](?:\((.*?)\))?/g;
+  const fileRegex = /\[📎 File đính kèm: ([^\n]+?)\]\((\/api\/uploads\/[^)\s]+)\)|\[📎 File đính kèm: ([^\n]+)\](?=\s*(?:\n|$))/g;
   const fileMatches = [...content.matchAll(fileRegex)];
 
-  const imgRegex = /!\[(.*?)\]\(([^)]+)\)/g;
+  const imgRegex = /!\[([^\n]*?)\]\(((?:\/api\/uploads\/|data:image\/|https?:\/\/)[^)\s]+)\)/g;
   const imgMatches = [...content.matchAll(imgRegex)];
 
   const contentText = content.replace(fileRegex, '').replace(imgRegex, '').trim();
@@ -83,7 +83,7 @@ const UserMessage = ({
         {(contentText || fileMatches.length > 0) && (
           <div className="rounded-2xl px-5 py-3.5 text-[15px] leading-relaxed bg-blue-600 text-white rounded-br-sm break-words">
             {fileMatches.map((match, i) => {
-              const filename = match[1];
+              const filename = match[1] || match[3];
               const fileUrl = match[2];
               return (
                 <div 

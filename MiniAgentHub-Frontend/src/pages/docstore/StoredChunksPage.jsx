@@ -103,7 +103,7 @@ const StoredChunksPage = () => {
                 <ArrowLeft size={16} />
               </button>
               <div>
-                <h1 className="text-xl font-bold">{loader?.original_name || 'Chunks'}</h1>
+                <h1 className="text-xl font-bold">{loader?.original_name || t('docstore.chunksFallbackTitle')}</h1>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                   {t('docstore.chunksHeaderSub', { store: storeName, total })}
                 </p>
@@ -148,7 +148,7 @@ const StoredChunksPage = () => {
                   className="bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#2e2f36] hover:border-emerald-500 rounded-xl p-4 cursor-pointer transition-all h-56 flex flex-col justify-between overflow-hidden shadow-sm"
                 >
                   <div className="flex items-center justify-between text-xs mb-2 shrink-0">
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">Chunk #{chunk.chunk_no}</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">{t('docstore.chunkLabel')} #{chunk.chunk_no}</span>
                     <span className="text-gray-400">{chunk.page_content?.length || 0} {t('docstore.charsUnit')}</span>
                   </div>
                   <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-wrap overflow-hidden line-clamp-[9] flex-1">
@@ -165,7 +165,7 @@ const StoredChunksPage = () => {
         <div className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setSelectedChunk(null)}>
           <div className="bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-[#2e2f36]">
-              <h3 className="font-bold text-base">Chunk #{selectedChunk.chunk_no}</h3>
+              <h3 className="font-bold text-base">{t('docstore.chunkLabel')} #{selectedChunk.chunk_no}</h3>
               <button onClick={() => setSelectedChunk(null)} className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10">
                 <X size={18} />
               </button>
@@ -187,7 +187,7 @@ const StoredChunksPage = () => {
 
               {selectedChunk.metadata && (
                 <div>
-                  <label className="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Metadata</label>
+                  <label className="block text-xs font-semibold uppercase text-gray-500 mb-1.5">{t('docstore.metadataLabel')}</label>
                   <pre className="p-3 rounded-xl bg-gray-100 dark:bg-[#131417] text-xs overflow-x-auto text-gray-600 dark:text-gray-400">
                     {JSON.stringify(selectedChunk.metadata, null, 2)}
                   </pre>

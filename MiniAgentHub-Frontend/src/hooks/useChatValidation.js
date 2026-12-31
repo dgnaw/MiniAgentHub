@@ -6,7 +6,8 @@ export const useChatValidation = (
   setGroqModels,
   setGeminiModels,
   setOpenrouterModels,
-  setSelectedModel
+  setSelectedModel,
+  chatType = 'personal'
 ) => {
   const [providerStatus, setProviderStatus] = useState({
     groqReady: true,
@@ -18,7 +19,7 @@ export const useChatValidation = (
   useEffect(() => {
     const checkApiKeyStatus = async () => {
       try {
-        const data = await axiosClient.post('/chat', { message: 'ping', isPing: true });
+        const data = await axiosClient.post('/chat', { message: 'ping', isPing: true, chatType });
 
         setIsApiKeyMissing(data.ready === false);
         setProviderStatus({
@@ -28,19 +29,19 @@ export const useChatValidation = (
         });
 
         try {
-          const payload = await axiosClient.get('/models');
+          const payload = await axiosClient.get(`/models?chatType=${encodeURIComponent(chatType || 'personal')}`);
           const groqList = Array.isArray(payload) ? payload : (payload.groq || []);
           const geminiList = Array.isArray(payload) ? [] : (payload.gemini || []);
           const openrouterList = Array.isArray(payload) ? [] : (payload.openrouter || []);
 
-          if (groqList.length > 0 && setGroqModels) {
-            setGroqModels(groqList);
+          if (setGroqModels) {
+            setGroqModels(data.groqReady ? groqList : []);
           }
-          if (geminiList.length > 0 && setGeminiModels) {
-            setGeminiModels(geminiList);
+          if (setGeminiModels) {
+            setGeminiModels(data.geminiReady ? geminiList : []);
           }
-          if (openrouterList.length > 0 && setOpenrouterModels) {
-            setOpenrouterModels(openrouterList);
+          if (setOpenrouterModels) {
+            setOpenrouterModels(data.openrouterReady ? openrouterList : []);
           }
 
           const allIds = [...groqList, ...geminiList, ...openrouterList].map((m) => m.id);
@@ -61,7 +62,7 @@ export const useChatValidation = (
       }
     };
     checkApiKeyStatus();
-  }, [apiKeyChanged, setGroqModels, setGeminiModels, setOpenrouterModels, setSelectedModel]);
+  }, [apiKeyChanged, chatType, setGroqModels, setGeminiModels, setOpenrouterModels, setSelectedModel]);
 
   return {
     providerStatus,

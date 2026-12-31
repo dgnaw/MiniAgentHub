@@ -24,8 +24,8 @@ const OPENROUTER_FREE_MODELS = [
     }
 ];
 
-const getOpenRouterApiKey = (customKey) => {
-    const key = customKey || process.env.OPENROUTER_API_KEY;
+const getOpenRouterApiKey = (customKey, allowEnvFallback = true) => {
+    const key = (customKey && customKey.trim()) || (allowEnvFallback ? process.env.OPENROUTER_API_KEY : '');
     return key && key.trim() !== '' ? key.trim() : null;
 };
 
@@ -47,11 +47,12 @@ const openrouterStrategy = {
             cleanBase64Images,
             model,
             customOpenRouterKey,
+            allowEnvFallback = true,
             messagesOverride,
             t
         } = params;
 
-        const apiKey = getOpenRouterApiKey(customOpenRouterKey);
+        const apiKey = getOpenRouterApiKey(customOpenRouterKey, allowEnvFallback);
         if (!apiKey) {
             yield {
                 error: t

@@ -10,17 +10,19 @@ const streamManager = require('./streamManager');
 
 const chatService = {
     prepareChatSessionAndMessage: async (userId, sessionId, cleanMessage, messageToSave, parsedEditIndex, customGroqKey, options = {}) => {
-        const { chatType = 'personal', groupId = null } = options;
+        const { chatType = 'personal', groupId = null, allowEnvFallback = true } = options;
 
         let generatedTitle = null;
         if (!sessionId) {
             generatedTitle = cleanMessage.substring(0, 30) + (cleanMessage.length > 30 ? "..." : "");
-            try {
-                const aiService = require('./aiService');
-                const aiTitle = await aiService.generateTitle(cleanMessage, customGroqKey);
-                if (aiTitle) generatedTitle = aiTitle;
-            } catch (error) { 
-                console.error('Error generating title in chatService:', error.message);
+            if (customGroqKey?.trim() || allowEnvFallback) {
+                try {
+                    const aiService = require('./aiService');
+                    const aiTitle = await aiService.generateTitle(cleanMessage, customGroqKey, allowEnvFallback);
+                    if (aiTitle) generatedTitle = aiTitle;
+                } catch (error) { 
+                    console.error('Error generating title in chatService:', error.message);
+                }
             }
         }
 

@@ -25,8 +25,8 @@ const GEMINI_FREE_MODELS = [
     }
 ];
 
-const getGeminiApiKey = (customKey) => {
-    const key = customKey || process.env.GEMINI_API_KEY;
+const getGeminiApiKey = (customKey, allowEnvFallback = true) => {
+    const key = (customKey && customKey.trim()) || (allowEnvFallback ? process.env.GEMINI_API_KEY : '');
     return key && key.trim() !== '' ? key.trim() : null;
 };
 
@@ -48,12 +48,13 @@ const geminiStrategy = {
             cleanBase64Images,
             model,
             customGeminiKey,
+            allowEnvFallback = true,
             geminiInlineUploads,
             messagesOverride,
             t
         } = params;
 
-        const apiKey = getGeminiApiKey(customGeminiKey);
+        const apiKey = getGeminiApiKey(customGeminiKey, allowEnvFallback);
         if (!apiKey) {
             yield {
                 error: t
@@ -138,11 +139,15 @@ const geminiStrategy = {
                 response = await fetch(candidateUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
+                    body: JSON.stringify(payload),
+                    signal: AbortSignal.timeout(25000)
                 });
             } catch (err) {
                 console.error(`Error connecting to Gemini API (${candidate}):`, err.message);
-                yield { error: 'Không thể kết nối tới Google Gemini API. Vui lòng thử lại sau.' };
+                if (i < fallbackCandidates.length - 1) {
+                    continue;
+                }
+                yield { error: 'Không thể kết nối tới Google Gemini API (quá thời gian chờ). Vui lòng thử lại hoặc đổi sang model Groq.' };
                 return;
             }
 

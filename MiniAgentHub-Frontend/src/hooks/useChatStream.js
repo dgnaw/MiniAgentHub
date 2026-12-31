@@ -64,7 +64,7 @@ export const useChatStream = (
 
   const {
     providerStatus, isApiKeyMissing, setIsApiKeyMissing
-  } = useChatValidation(apiKeyChanged, setGroqModels, setGeminiModels, setOpenrouterModels, setSelectedModel);
+  } = useChatValidation(apiKeyChanged, setGroqModels, setGeminiModels, setOpenrouterModels, setSelectedModel, chatType);
 
   const {
     chatPage, hasMoreMessages, isFetchingMore, loadMoreMessages

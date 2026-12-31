@@ -37,13 +37,13 @@ const runSerializedOcr = (filePath) => {
     return task;
 };
 
-const getGroqClient = (customKey) => {
-    const key = customKey || process.env.GROQ_API_KEY;
+const getGroqClient = (customKey, allowEnvFallback = true) => {
+    const key = (customKey && customKey.trim()) || (allowEnvFallback ? process.env.GROQ_API_KEY : '');
     if (!key || key.trim() === '') {
         throw new AppError('ai.apiKeyInvalid', 'BAD_REQUEST');
     }
     return new Groq({
-        apiKey: key
+        apiKey: key.trim()
     });
 };
 
@@ -123,9 +123,9 @@ const aiService = {
         return fileContent;
     },
 
-    chatWithAIStream: async (messagesHistory, modelId, customKey) => {
+    chatWithAIStream: async (messagesHistory, modelId, customKey, allowEnvFallback = true) => {
         try {
-            const localClient = getGroqClient(customKey);
+            const localClient = getGroqClient(customKey, allowEnvFallback);
             const stream = await localClient.chat.completions.create({
                 messages: messagesHistory,
                 model: modelId || 'llama-3.1-8b-instant',
@@ -141,9 +141,9 @@ const aiService = {
         }
     },
 
-    generateTitle: async (message, customKey) => {
+    generateTitle: async (message, customKey, allowEnvFallback = true) => {
         try {
-            const localClient = getGroqClient(customKey);
+            const localClient = getGroqClient(customKey, allowEnvFallback);
             const response = await localClient.chat.completions.create({
                 messages: [
                     { role: 'system', content: aiPrompts.SYSTEM_PROMPTS.GENERATE_TITLE },
@@ -316,7 +316,7 @@ const aiService = {
         return { processedMessage, messageToSave, geminiInlineUploads };
     },
 
-    getAvailableModels: async (customKey) => {
+    getAvailableModels: async (customKey, allowEnvFallback = true) => {
         try {
             const cacheKey = customKey 
                 ? `groq:models:${crypto.createHash('md5').update(customKey).digest('hex')}`
@@ -327,7 +327,7 @@ const aiService = {
                 return JSON.parse(cachedModels);
             }
 
-            const localClient = getGroqClient(customKey);
+            const localClient = getGroqClient(customKey, allowEnvFallback);
             const list = await localClient.models.list();
             if (!list || !list.data) return [];
 

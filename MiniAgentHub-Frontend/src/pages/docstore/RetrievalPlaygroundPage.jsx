@@ -66,7 +66,7 @@ const RetrievalPlaygroundPage = () => {
               className="flex-1 px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-[#131417] border border-gray-200 dark:border-[#333] text-sm outline-none focus:border-blue-500"
             />
             <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-gray-500 whitespace-nowrap">Top K:</label>
+              <label className="text-xs font-semibold text-gray-500 whitespace-nowrap">{t('docstore.topKLabel')}</label>
               <input
                 type="number"
                 min={1}
@@ -98,7 +98,7 @@ const RetrievalPlaygroundPage = () => {
           <div className="space-y-3">
             {elapsedMs !== null && results.length === 0 && (
               <div className="bg-white dark:bg-[#1e1f23] border border-dashed border-gray-300 dark:border-[#333] rounded-xl p-10 text-center text-sm text-gray-500 dark:text-gray-400">
-                Không tìm thấy đoạn văn bản nào phù hợp với câu hỏi này trong Document Store.
+                {t('docstore.queryNoResults', 'No matching chunks found in this Document Store.')}
               </div>
             )}
             {results.map((chunk, idx) => (
@@ -113,11 +113,11 @@ const RetrievalPlaygroundPage = () => {
                     </span>
                     <span className="inline-flex items-center gap-1 font-medium text-gray-700 dark:text-gray-300">
                       <FileText size={13} className="text-emerald-500" />
-                      {chunk.source || 'Unknown source'}
+                      {chunk.source || t('docstore.unknownSource')}
                     </span>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold">
-                    Score: {chunk.score}
+                    {t('docstore.scoreLabel')}: {chunk.score}
                   </span>
                 </div>
                 <p className="text-sm text-gray-800 dark:text-gray-200 whitespace-pre-wrap leading-relaxed">
