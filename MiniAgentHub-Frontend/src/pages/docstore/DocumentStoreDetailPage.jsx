@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Sidebar from '../../components/layout/Sidebar';
 import StatusBadge from '../../components/docstore/StatusBadge';
+import ConfirmModal from '../../components/modals/ConfirmModal';
 import axiosClient from '../../services/axiosClient';
 import useAuthStore from '../../store/authStore';
 import toast from 'react-hot-toast';
@@ -19,12 +20,14 @@ const DocumentStoreDetailPage = () => {
   const user = useAuthStore((s) => s.user);
   const permissions = useAuthStore((s) => s.permissions) || [];
   const isAdmin = user?.role === 'Admin';
+  const canView = isAdmin || permissions.includes('DOCSTORE_VIEW');
   const canUpdate = isAdmin || permissions.includes('DOCSTORE_UPDATE');
   const canDelete = isAdmin || permissions.includes('DOCSTORE_DELETE');
 
   const [store, setStore] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isUpserting, setIsUpserting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState({ isOpen: false, type: '', loaderId: null, name: '' });
 
   const fetchStore = useCallback(async () => {
     setIsLoading(true);
@@ -58,31 +61,37 @@ const DocumentStoreDetailPage = () => {
     }
   };
 
-  const handleDeleteLoader = async (loaderId, name) => {
-    if (!window.confirm(t('docstore.deleteLoaderConfirm', { name }))) return;
-    try {
-      await axiosClient.delete(`/document-stores/${storeId}/loaders/${loaderId}`);
-      toast.success(t('docstore.deleteLoaderSuccess'));
-      await fetchStore();
-    } catch (err) {
-      toast.error(err.response?.data?.message || err.message || t('docstore.deleteLoaderError'));
-    }
+  const handleDeleteLoader = (loaderId, name) => {
+    setConfirmDelete({ isOpen: true, type: 'loader', loaderId, name });
   };
 
-  const handleDeleteStore = async () => {
-    if (!window.confirm(t('docstore.deleteStoreConfirm', { name: store?.name }))) return;
-    try {
-      await axiosClient.delete(`/document-stores/${storeId}`);
-      toast.success(t('docstore.deleteStoreSuccess'));
-      window.dispatchEvent(new CustomEvent('groups-updated'));
-      navigate('/document-stores');
-    } catch (err) {
-      toast.error(err.response?.data?.message || err.message || t('docstore.deleteStoreError'));
+  const handleDeleteStore = () => {
+    setConfirmDelete({ isOpen: true, type: 'store', loaderId: null, name: store?.name || '' });
+  };
+
+  const executeConfirmDelete = async () => {
+    if (confirmDelete.type === 'loader' && confirmDelete.loaderId) {
+      try {
+        await axiosClient.delete(`/document-stores/${storeId}/loaders/${confirmDelete.loaderId}`);
+        toast.success(t('docstore.deleteLoaderSuccess'));
+        await fetchStore();
+      } catch (err) {
+        toast.error(err.response?.data?.message || err.message || t('docstore.deleteLoaderError'));
+      }
+    } else if (confirmDelete.type === 'store') {
+      try {
+        await axiosClient.delete(`/document-stores/${storeId}`);
+        toast.success(t('docstore.deleteStoreSuccess'));
+        window.dispatchEvent(new CustomEvent('groups-updated'));
+        navigate('/document-stores');
+      } catch (err) {
+        toast.error(err.response?.data?.message || err.message || t('docstore.deleteStoreError'));
+      }
     }
   };
 
   return (
-    <div className="flex h-screen bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white overflow-hidden">
+    <div className="flex h-[100dvh] bg-gray-50 dark:bg-[#131417] text-gray-900 dark:text-white overflow-hidden">
       <Sidebar />
 
       <main className="flex-1 overflow-y-auto p-6 pt-20 lg:p-8">
@@ -124,13 +133,15 @@ const DocumentStoreDetailPage = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => navigate(`/document-stores/${storeId}/query`)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] hover:bg-gray-100 dark:hover:bg-[#2a2b30] text-sm font-medium"
-                  >
-                    <Search size={15} className="text-blue-500" />
-                    {t('docstore.playground')}
-                  </button>
+                  {canView && (
+                    <button
+                      onClick={() => navigate(`/document-stores/${storeId}/query`)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] hover:bg-gray-100 dark:hover:bg-[#2a2b30] text-sm font-medium"
+                    >
+                      <Search size={15} className="text-blue-500" />
+                      {t('docstore.playground')}
+                    </button>
+                  )}
 
                   {canUpdate && (
                     <button
@@ -165,7 +176,7 @@ const DocumentStoreDetailPage = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#2e2f36] rounded-xl p-4">
                   <div className="text-xs text-gray-500 uppercase font-semibold">{t('docstore.statTotalDocs')}</div>
                   <div className="text-2xl font-bold mt-1">{store.loaders?.length || 0}</div>
@@ -267,6 +278,20 @@ const DocumentStoreDetailPage = () => {
           )}
         </div>
       </main>
+
+      <ConfirmModal
+        isOpen={confirmDelete.isOpen}
+        title={t('confirmModal.title')}
+        message={
+          confirmDelete.type === 'store'
+            ? t('docstore.deleteStoreConfirm', { name: confirmDelete.name })
+            : t('docstore.deleteLoaderConfirm', { name: confirmDelete.name })
+        }
+        onConfirm={executeConfirmDelete}
+        onClose={() => setConfirmDelete({ isOpen: false, type: '', loaderId: null, name: '' })}
+        confirmText={t('confirmModal.confirm')}
+        cancelText={t('confirmModal.cancel')}
+      />
     </div>
   );
 };

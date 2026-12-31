@@ -142,9 +142,11 @@ const aiController = {
             const chatStrategy = aiFactory.getChatStrategy(model, { chatType, groupId });
             const stream = chatStrategy.generateStream(strategyParams);
 
+            let wasStopped = false;
             for await (const event of stream) {
                 if (streamManager.getStream(currentSessionId)?.isStopped) {
                     console.log('Stream emergency stopped by user!');
+                    wasStopped = true;
                     break;
                 }
                 
@@ -172,16 +174,23 @@ const aiController = {
             }
 
 
+            if (wasStopped) {
+                streamManager.emitDone(currentSessionId);
+                streamManager.removeStream(currentSessionId);
+                if (!clientDisconnected && !res.writableEnded) {
+                    res.write(`data: [DONE]\n\n`);
+                    res.end();
+                }
+                return;
+            }
+
             if (clientDisconnected || req.socket?.destroyed) {
                 console.log('Client disconnected, AI background task completed. Saving response...');
                 if (aiResponse) {
                     await chatService.saveAIMessage(currentSessionId, aiResponse);
                 }
                 streamManager.emitDone(currentSessionId);
-
-                setTimeout(() => {
-                    streamManager.removeStream(currentSessionId);
-                }, 3 * 6 * 1000);
+                streamManager.scheduleRemove(currentSessionId, 3 * 60 * 1000);
                 return;
             }
 
@@ -200,8 +209,13 @@ const aiController = {
                 console.log('Error occurred when request cancelled by client. Saving current AI response...');
                 try {
                     const sessionIdToSave = aiProcessData.currentSessionId;
-                    if (sessionIdToSave && aiResponse) {
-                        await chatService.saveAIMessage(sessionIdToSave, aiResponse);
+                    if (sessionIdToSave) {
+                        const isStopped = Boolean(streamManager.getStream(sessionIdToSave)?.isStopped);
+                        if (aiResponse && !isStopped) {
+                            await chatService.saveAIMessage(sessionIdToSave, aiResponse);
+                        }
+                        streamManager.emitError(sessionIdToSave, 'Stream cancelled');
+                        streamManager.removeStream(sessionIdToSave);
                     }
                 } catch (saveErr) {
                     console.error('Error saving AI response when cancelled:', saveErr);

@@ -35,7 +35,7 @@ const ragStrategy = {
             model
         } = params;
 
-        if (detectPromptInjection(rawQuestion || processedMessage)) {
+        if (detectPromptInjection(rawQuestion) || detectPromptInjection(processedMessage)) {
             yield {
                 chunk: 'Yêu cầu của bạn có dấu hiệu can thiệp vào chỉ thị hệ thống (Prompt Injection) nên đã bị chặn theo chính sách bảo mật nội bộ.'
             };
@@ -48,13 +48,16 @@ const ragStrategy = {
                 {
                     model: DocumentStore,
                     as: 'documentStore',
-                    attributes: ['id', 'name', 'status', 'description']
+                    attributes: ['id', 'name', 'status', 'description', 'total_chunks']
                 }
             ]
         });
 
         const upsertedLinks = links.filter(
-            (l) => l.documentStore && l.documentStore.status === 'UPSERTED'
+            (l) => l.documentStore && (
+                l.documentStore.status === 'UPSERTED' ||
+                (l.documentStore.status === 'STALE' && (l.documentStore.total_chunks || 0) > 0)
+            )
         );
 
         if (upsertedLinks.length === 0) {
@@ -113,6 +116,7 @@ const ragStrategy = {
 
         for await (const event of stream) {
             yield event;
+            if (event.error) return;
         }
 
         if (shouldReturnSources && sources.length > 0) {

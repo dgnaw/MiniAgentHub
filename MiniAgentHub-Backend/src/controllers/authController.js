@@ -143,8 +143,14 @@ const logout = catchAsync(async (req, res, next) => {
     const result = await authService.logoutUser(userId, token);
     await auditService.log({ req, action: 'LOGOUT', targetType: 'User', targetId: userId });
     
-    res.clearCookie('agentHub_token');
-    res.clearCookie('agentHub_refreshToken');
+    const isProd = process.env.NODE_ENV === 'production';
+    const clearOptions = {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: 'lax'
+    };
+    res.clearCookie('agentHub_token', clearOptions);
+    res.clearCookie('agentHub_refreshToken', clearOptions);
 
     return res.status(200).json({ message: req.t(result.message) });
 });

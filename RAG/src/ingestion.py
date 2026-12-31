@@ -161,6 +161,7 @@ def get_embeddings() -> HuggingFaceEmbeddings:
     )
 
 
+@lru_cache(maxsize=1)
 def connect_to_pgvector() -> PGVector:
     try:
         embedding_model = get_embeddings()

@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { messageCache, pageCache, backgroundStreams } from '../utils/chatCaches';
+import useGenerationStore from './useGenerationStore';
+import useChatModeStore from './chatModeStore';
 
 const useAuthStore = create(
   persist(
@@ -29,6 +32,12 @@ const useAuthStore = create(
       },
 
       logout: () => {
+        useGenerationStore.getState().stopAllGenerations();
+        messageCache.clear();
+        pageCache.clear();
+        backgroundStreams.clear();
+        useChatModeStore.getState().setPersonalMode();
+        useChatModeStore.getState().setMyGroups([]);
         set({
           user: null,
           permissions: [],

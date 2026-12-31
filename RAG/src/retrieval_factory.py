@@ -65,20 +65,29 @@ def retrieve_multi(
     engine = _get_engine()
     cand = settings.hybrid_candidates if candidates is None else candidates
 
-    merged: list[tuple[str, Chunk]] = []
+    if len(unique_ns) == 1:
+        res = engine.retrieve(query, user_id=unique_ns[0], k=top_k, candidates=cand)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return [(unique_ns[0], chunk) for chunk in res.chunks[:top_k]], elapsed_ms
+
+    rrf_k = settings.hybrid_rrf_k
+    scored_merged: list[tuple[float, float, str, Chunk]] = []
     seen_ids: set[tuple[str, str]] = set()
     for ns in unique_ns:
         res = engine.retrieve(query, user_id=ns, k=top_k, candidates=cand)
-        for chunk in res.chunks:
+        for rank_idx, chunk in enumerate(res.chunks):
             key = (ns, chunk.chunk_id)
             if key in seen_ids:
                 continue
             seen_ids.add(key)
-            merged.append((ns, chunk))
+            # Preserve Hybrid RRF rank order across namespaces with dense score tie-breaker
+            rrf_rank_score = 1.0 / (rrf_k + rank_idx + 1)
+            scored_merged.append((rrf_rank_score, chunk.score, ns, chunk))
 
-    merged.sort(key=lambda item: item[1].score, reverse=True)
+    scored_merged.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    merged = [(ns, chunk) for _, _, ns, chunk in scored_merged[:top_k]]
     elapsed_ms = int((time.perf_counter() - started) * 1000)
-    return merged[:top_k], elapsed_ms
+    return merged, elapsed_ms
 
 
 def invalidate_corpus_stats(user_id: str) -> None:

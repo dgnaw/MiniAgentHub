@@ -37,7 +37,7 @@ const UserMessage = ({
             <button onClick={() => setEditingIndex(null)} className="px-4 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#2a2b30] rounded-lg transition-colors">{t('chat.cancelEdit')}</button>
             <button onClick={() => {
               const originalContent = msg.content || '';
-              const fileRegex = /\[📎 File đính kèm: (.*?)\]/g;
+              const fileRegex = /\[📎 File đính kèm: (.*?)\](?:\((.*?)\))?/g;
               const imgRegex = /!\[(.*?)\]\(([^)]+)\)/g;
 
               const files = [...originalContent.matchAll(fileRegex)].map(m => m[0]);
@@ -47,7 +47,7 @@ const UserMessage = ({
               if (files.length > 0) finalEdit = `${files.join('\n')}\n\n${finalEdit}`;
               if (imgs.length > 0) finalEdit = `${imgs.join('\n')}\n\n${finalEdit}`;
 
-              handleSend(finalEdit.trim());
+              handleSend(finalEdit.trim(), true, index);
             }} className="px-4 py-1.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors">{t('chat.resendEdit')}</button>
           </div>
         </div>

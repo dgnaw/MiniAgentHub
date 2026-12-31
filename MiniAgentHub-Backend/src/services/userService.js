@@ -293,10 +293,9 @@ const userService = {
                 }
             }
 
+            await transaction.commit();
             await cacheHelper.del(`user:${id}:permissions`);
             await cacheHelper.del(`user:${id}:status`);
-
-            await transaction.commit();
         } catch (error) {
             await transaction.rollback();
             throw error;
@@ -339,10 +338,9 @@ const userService = {
                 await UserGroup.destroy({ where: { user_id: id }, transaction });
             }
             await User.destroy({ where: { id: id }, transaction });
+            await transaction.commit();
             await cacheHelper.del(`user:${id}:permissions`);
             await cacheHelper.del(`user:${id}:status`);
-
-            await transaction.commit();
         } catch (error) {
             await transaction.rollback();
             throw error;

@@ -15,6 +15,7 @@ const StoredChunksPage = () => {
   const permissions = useAuthStore((s) => s.permissions) || [];
   const isAdmin = user?.role === 'Admin';
   const canUpdate = isAdmin || permissions.includes('DOCSTORE_UPDATE');
+  const canDelete = isAdmin || permissions.includes('DOCSTORE_DELETE');
 
   const [storeName, setStoreName] = useState('');
   const [loader, setLoader] = useState(null);
@@ -194,7 +195,7 @@ const StoredChunksPage = () => {
               )}
             </div>
 
-            {canUpdate && (
+            {(canUpdate || canDelete) && (
               <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200 dark:border-[#2e2f36]">
                 <button
                   onClick={handleDeleteChunk}
@@ -211,14 +212,16 @@ const StoredChunksPage = () => {
                   >
                     {t('docstore.close')}
                   </button>
-                  <button
-                    onClick={handleSaveEdit}
-                    disabled={isSaving}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
-                  >
-                    <Save size={15} />
-                    {isSaving ? t('docstore.saving') : t('docstore.saveChanges')}
-                  </button>
+                  {canUpdate && (
+                    <button
+                      onClick={handleSaveEdit}
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+                    >
+                      <Save size={15} />
+                      {isSaving ? t('docstore.saving') : t('docstore.saveChanges')}
+                    </button>
+                  )}
                 </div>
               </div>
             )}

@@ -16,8 +16,12 @@ const LOCKOUT_MINUTES = 15;
 const RESET_CODE_TTL_SECONDS = 15 * 60;
 const STRONG_PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
 
-// In-memory fallback for password reset codes when Redis is unavailable
+// In-memory fallbacks when Redis is unavailable
 const memoryResetCodes = new Map();
+const memoryPending2FA = new Map();
+const memoryUsed2FATokens = new Map();
+const PENDING_2FA_TTL_SECONDS = 10 * 60;
+const TEMP_2FA_TTL_SECONDS = 5 * 60;
 
 const hashToken = (rawToken) => {
     return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
@@ -169,7 +173,7 @@ const loginUser = async (email, password, req = null) => {
     if (user.two_factor_enabled && user.two_factor_secret) {
         await user.save();
         const tempToken = jwt.sign(
-            { id: user.id, purpose: '2fa_login' },
+            { id: user.id, purpose: '2fa_login', jti: crypto.randomUUID() },
             process.env.JWT_SECRET,
             { expiresIn: '5m' }
         );
@@ -187,14 +191,21 @@ const setup2FA = async (userId) => {
     if (!user) {
         throw new AppError('user.notFound', 'NOT_FOUND');
     }
+    if (user.two_factor_enabled) {
+        throw new AppError('Xác thực 2 bước đã được bật. Vui lòng tắt 2FA trước khi thiết lập lại.', 'BAD_REQUEST');
+    }
 
     const secret = speakeasy.generateSecret({
         name: `MiniAgentHub (${user.email})`,
         issuer: 'MiniAgentHub'
     });
 
-    user.two_factor_secret = encrypt(secret.base32);
-    await user.save();
+    const encryptedSecret = encrypt(secret.base32);
+    await cacheHelper.setex(`2fa_pending:${userId}`, PENDING_2FA_TTL_SECONDS, encryptedSecret);
+    memoryPending2FA.set(String(userId), {
+        value: encryptedSecret,
+        expiresAt: Date.now() + PENDING_2FA_TTL_SECONDS * 1000
+    });
 
     const qrCodeUrl = await QRCode.toDataURL(secret.otpauth_url);
     return {
@@ -208,7 +219,21 @@ const verifyAndEnable2FA = async (userId, otpToken) => {
     if (!user) {
         throw new AppError('user.notFound', 'NOT_FOUND');
     }
-    if (!user.two_factor_secret) {
+
+    let encryptedSecret = await cacheHelper.get(`2fa_pending:${userId}`);
+    if (!encryptedSecret) {
+        const mem = memoryPending2FA.get(String(userId));
+        if (mem && mem.expiresAt > Date.now()) {
+            encryptedSecret = mem.value;
+        } else {
+            memoryPending2FA.delete(String(userId));
+        }
+    }
+    if (!encryptedSecret) {
+        encryptedSecret = user.two_factor_secret;
+    }
+
+    if (!encryptedSecret) {
         throw new AppError('Chưa khởi tạo thiết lập 2FA. Vui lòng tạo mã QR trước.', 'BAD_REQUEST');
     }
 
@@ -217,7 +242,7 @@ const verifyAndEnable2FA = async (userId, otpToken) => {
         throw new AppError('Mã OTP phải gồm đúng 6 chữ số.', 'BAD_REQUEST');
     }
 
-    const secret = decrypt(user.two_factor_secret);
+    const secret = decrypt(encryptedSecret);
     const isValid = speakeasy.totp.verify({
         secret,
         encoding: 'base32',
@@ -229,8 +254,13 @@ const verifyAndEnable2FA = async (userId, otpToken) => {
         throw new AppError('Mã OTP không chính xác hoặc đã hết hạn.', 'BAD_REQUEST');
     }
 
+    user.two_factor_secret = encryptedSecret;
     user.two_factor_enabled = true;
     await user.save();
+
+    await cacheHelper.del(`2fa_pending:${userId}`);
+    memoryPending2FA.delete(String(userId));
+
     return { two_factor_enabled: true };
 };
 
@@ -287,6 +317,13 @@ const verify2FALogin = async (tempToken, otpToken, req = null) => {
         throw new AppError('Token xác thực 2FA không hợp lệ.', 'UNAUTHORIZED');
     }
 
+    const tokenReplayKey = decoded.jti || hashToken(tempToken);
+    const alreadyUsed = (await cacheHelper.get(`2fa_used:${tokenReplayKey}`)) ||
+        (memoryUsed2FATokens.get(tokenReplayKey) > Date.now());
+    if (alreadyUsed) {
+        throw new AppError('Phiên xác thực 2FA đã được sử dụng. Vui lòng đăng nhập lại.', 'UNAUTHORIZED');
+    }
+
     const user = await User.findOne({
         where: { id: decoded.id },
         include: [{ model: Role, as: 'Role' }]
@@ -294,6 +331,11 @@ const verify2FALogin = async (tempToken, otpToken, req = null) => {
 
     if (!user || !user.is_active || !user.two_factor_enabled || !user.two_factor_secret) {
         throw new AppError('Tài khoản không hợp lệ để xác thực 2FA.', 'UNAUTHORIZED');
+    }
+
+    if (user.locked_until && new Date(user.locked_until) > new Date()) {
+        const remainingMin = Math.ceil((new Date(user.locked_until) - new Date()) / 60000);
+        throw new AppError(`Tài khoản đang bị tạm khóa do nhập sai quá ${MAX_FAILED_LOGINS} lần. Vui lòng thử lại sau ${remainingMin} phút.`, 'FORBIDDEN');
     }
 
     const cleanToken = String(otpToken || '').replace(/\s+/g, '');
@@ -306,18 +348,36 @@ const verify2FALogin = async (tempToken, otpToken, req = null) => {
     });
 
     if (!isValid) {
+        const nextFails = (user.failed_login_attempts || 0) + 1;
+        user.failed_login_attempts = nextFails;
+        if (nextFails >= MAX_FAILED_LOGINS) {
+            user.locked_until = new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000);
+        }
+        await user.save();
+
         await auditService.log({
             req,
             userId: user.id,
             userEmail: user.email,
-            action: 'LOGIN_FAILED',
+            action: nextFails >= MAX_FAILED_LOGINS ? 'ACCOUNT_LOCKED' : 'LOGIN_FAILED',
             targetType: 'User',
             targetId: user.id,
             status: 'FAILED',
-            details: { reason: 'invalid_2fa_otp' }
+            details: { reason: 'invalid_2fa_otp', failedAttempts: nextFails }
         });
+        if (nextFails >= MAX_FAILED_LOGINS) {
+            throw new AppError(`Bạn đã nhập sai OTP ${MAX_FAILED_LOGINS} lần liên tiếp. Tài khoản bị tạm khóa ${LOCKOUT_MINUTES} phút.`, 'FORBIDDEN');
+        }
         throw new AppError('Mã OTP 6 số không chính xác hoặc đã hết hạn.', 'UNAUTHORIZED');
     }
+
+    if (user.failed_login_attempts > 0 || user.locked_until) {
+        user.failed_login_attempts = 0;
+        user.locked_until = null;
+    }
+
+    await cacheHelper.setex(`2fa_used:${tokenReplayKey}`, TEMP_2FA_TTL_SECONDS, '1');
+    memoryUsed2FATokens.set(tokenReplayKey, Date.now() + TEMP_2FA_TTL_SECONDS * 1000);
 
     return issueAuthSession(user);
 };

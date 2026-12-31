@@ -50,6 +50,7 @@ axiosClient.interceptors.response.use(
       }
 
       if (isRefreshing) {
+        originalRequest._retry = true;
         return new Promise(function(resolve, reject) {
           failedQueue.push({ resolve, reject });
         }).then(() => {
@@ -77,13 +78,11 @@ axiosClient.interceptors.response.use(
     }
 
     if (!error.response && (error.code === 'ERR_NETWORK' || error.message === 'Network Error')) {
-      console.error('CORS or Network Error detected, logging out... Details:', {
+      console.error('Network Error detected:', {
         message: error.message,
         url: error.config?.url,
-        method: error.config?.method,
-        originalError: error
+        method: error.config?.method
       });
-      useAuthStore.getState().logout();
     }
     
     return Promise.reject(error);

@@ -7,31 +7,37 @@ let emailQueue;
 let ragIndexQueue;
 let queueConnection = null;
 
-if (isRedisEnabled) {
-    queueConnection = new Redis(process.env.REDIS_URL, {
+const createRedisConnection = (label = 'BullMQ') => {
+    const conn = new Redis(process.env.REDIS_URL, {
         maxRetriesPerRequest: null,
-        retryStrategy(times) {
+        retryStrategy() {
             return 5000;
         }
     });
 
-    let queueErrorLogged = false;
-    queueConnection.on('error', (err) => {
-        if (!queueErrorLogged) {
-            console.error('BullMQ Redis Error:', err.message, '- Retrying connection in background (every 5s)...');
-            queueErrorLogged = true;
+    let errorLogged = false;
+    conn.on('error', (err) => {
+        if (!errorLogged) {
+            console.error(`${label} Redis Error:`, err.message, '- Retrying connection in background (every 5s)...');
+            errorLogged = true;
         }
     });
-
-    queueConnection.on('connect', () => {
-        queueErrorLogged = false;
+    conn.on('connect', () => {
+        errorLogged = false;
     });
+    return conn;
+};
+
+if (isRedisEnabled) {
+    queueConnection = createRedisConnection('BullMQ Queue');
 
     emailQueue = new Queue('emailQueue', {
         connection: queueConnection,
         defaultJobOptions: {
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 5000 },
             removeOnComplete: true,
-            removeOnFail: true
+            removeOnFail: 100
         }
     });
 
@@ -72,4 +78,9 @@ if (isRedisEnabled) {
     };
 }
 
-module.exports = { emailQueue, ragIndexQueue, connection: queueConnection };
+module.exports = {
+    emailQueue,
+    ragIndexQueue,
+    connection: queueConnection,
+    createWorkerConnection: (label) => (isRedisEnabled ? createRedisConnection(label) : null)
+};

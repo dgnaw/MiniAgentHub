@@ -1,3 +1,4 @@
+const { Op } = require('sequelize');
 const ChatSession = require('../models/chatSession');
 const ChatMessage = require('../models/chatMessage');
 const AppError = require('../utils/AppError');
@@ -37,6 +38,14 @@ const chatService = {
             } else {
                 const session = await ChatSession.findOne({ where: { id: currentSessionId, user_id: userId }, transaction });
                 if (!session) throw new AppError('chat.notFound', 'NOT_FOUND');
+
+                const expectedChatType = chatType === 'internal' ? 'internal' : 'personal';
+                if (session.chat_type !== expectedChatType) {
+                    throw new AppError('auth.forbidden', 'FORBIDDEN');
+                }
+                if (expectedChatType === 'internal' && String(session.group_id || '') !== String(groupId || '')) {
+                    throw new AppError('auth.forbidden', 'FORBIDDEN');
+                }
 
                 if (parsedEditIndex === undefined) {
                     const messageCount = await ChatMessage.count({ where: { session_id: currentSessionId }, transaction });
@@ -89,6 +98,8 @@ const chatService = {
     truncateLastAIMessage: async (sessionId, userId, content) => {
         const session = await ChatSession.findOne({ where: { id: sessionId, user_id: userId } });
         if (!session) throw new AppError('chat.notFound', 'NOT_FOUND');
+
+        streamManager.markAsStopped(sessionId);
 
         const lastMessage = await ChatMessage.findOne({
             where: { session_id: sessionId },
@@ -175,7 +186,7 @@ const chatService = {
         const sessionIds = sessions.map(s => s.id);
         if (sessionIds.length > 0) {
             const messages = await ChatMessage.findAll({ where: { session_id: sessionIds } });
-            await chatService.deleteImagesFromMessages(messages);
+            await chatService.deleteImagesFromMessages(messages, sessionIds);
             const transaction = await sequelize.transaction();
             try {
                 await ChatMessage.destroy({ where: { session_id: sessionIds }, transaction });
@@ -195,7 +206,7 @@ const chatService = {
         const session = await ChatSession.findOne({ where: { id: sessionId, user_id: userId } });
         if (!session) throw new AppError('chat.notFound', 'NOT_FOUND');
         const messages = await ChatMessage.findAll({ where: { session_id: sessionId } });
-        await chatService.deleteImagesFromMessages(messages);
+        await chatService.deleteImagesFromMessages(messages, [sessionId]);
         const transaction = await sequelize.transaction();
         try {
             await ChatMessage.destroy({ where: { session_id: sessionId }, transaction });
@@ -239,19 +250,31 @@ const chatService = {
         return { title: session.title, messages };
     },
 
-    deleteImagesFromMessages: async (messages) => {
+    deleteImagesFromMessages: async (messages, excludingSessionIds = []) => {
         try {
             const regex = /\/api\/uploads\/([a-zA-Z0-9_.-]+)/g;
+            const filenames = new Set();
             for (const msg of messages) {
                 if (msg.content) {
                     let match;
                     while ((match = regex.exec(msg.content)) !== null) {
-                        const filename = match[1];
-                        const filepath = path.join(__dirname, '..', '..', 'uploads', filename);
-                        if (fs.existsSync(filepath)) {
-                            await fsp.unlink(filepath).catch(() => { });
-                        }
+                        filenames.add(match[1]);
                     }
+                }
+            }
+            for (const filename of filenames) {
+                const whereClause = {
+                    content: { [Op.like]: `%/api/uploads/${filename}%` }
+                };
+                if (excludingSessionIds.length > 0) {
+                    whereClause.session_id = { [Op.notIn]: excludingSessionIds };
+                }
+                const stillReferenced = await ChatMessage.count({ where: whereClause });
+                if (stillReferenced > 0) continue;
+
+                const filepath = path.join(__dirname, '..', '..', 'uploads', filename);
+                if (fs.existsSync(filepath)) {
+                    await fsp.unlink(filepath).catch(() => { });
                 }
             }
         } catch (err) {

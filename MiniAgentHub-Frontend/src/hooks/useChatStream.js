@@ -10,6 +10,28 @@ import { useChatValidation } from './useChatValidation';
 import { useChatHistory } from './useChatHistory';
 import { createSSEHandlers, dispatchSSEEvent } from '../utils/sseHandlers';
 
+const fetchWithAuthRetry = async (url, options = {}) => {
+  const language = localStorage.getItem('language') || localStorage.getItem('i18nextLng') || 'en';
+  const mergedOptions = {
+    ...options,
+    headers: {
+      'Accept-Language': language,
+      ...(options.headers || {})
+    }
+  };
+  let response = await fetch(url, mergedOptions);
+  if (response.status === 401) {
+    const refreshRes = await fetch(`${import.meta.env.VITE_API_URL}/refresh-token`, {
+      method: 'POST',
+      credentials: 'include'
+    });
+    if (refreshRes.ok) {
+      response = await fetch(url, mergedOptions);
+    }
+  }
+  return response;
+};
+
 export const useChatStream = (
   sessionId,
   selectedModel,
@@ -49,7 +71,9 @@ export const useChatStream = (
   } = useChatHistory(sessionId, messages, setMessages, isReloadingRef, currentSessionIdRef);
 
   const generatingSessions = useGenerationStore(state => state.generatingSessions);
-  const isLoading = generatingSessions.has(activeSessionId) || generatingSessions.has(sessionId);
+  const isLoading = generatingSessions.has(activeSessionId)
+    || generatingSessions.has(sessionId)
+    || (!sessionId && generatingSessions.has('new'));
 
   useEffect(() => {
     currentSessionIdRef.current = sessionId;
@@ -85,7 +109,8 @@ export const useChatStream = (
   const handleStop = () => {
     isStoppedRef.current = true;
 
-    const currentController = useGenerationStore.getState().generatingSessions.get(activeSessionIdRef.current);
+    const stopKey = activeSessionIdRef.current || sessionId || 'new';
+    const currentController = useGenerationStore.getState().generatingSessions.get(stopKey);
     if (currentController) {
       currentController.abort();
     } else if (abortControllerRef.current) {
@@ -97,9 +122,9 @@ export const useChatStream = (
       readerRef.current = null;
     }
 
+    useGenerationStore.getState().stopGeneration(stopKey);
     const targetSessionId = activeSessionIdRef.current;
     if (targetSessionId) {
-      useGenerationStore.getState().stopGeneration(targetSessionId);
 
       const currentMsgs = latestMessages.current;
       if (currentMsgs && currentMsgs.length > 0) {
@@ -157,10 +182,12 @@ export const useChatStream = (
     let isDone = false;
     let didAutoNavigate = false;
 
+    const localStoppedRef = { current: false };
     isStoppedRef.current = false;
     const controller = new AbortController();
 
     controller.signal.addEventListener('abort', () => {
+      localStoppedRef.current = true;
       if (!isStoppedRef.current) {
         isDetached = true;
       }
@@ -270,7 +297,7 @@ export const useChatStream = (
       }
 
       resetTimeout(); // Bắt đầu tính giờ chờ phản hồi đầu tiên
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/chat`, fetchOptions);
+      const response = await fetchWithAuthRetry(`${import.meta.env.VITE_API_URL}/chat`, fetchOptions);
 
       if (!response.ok) {
         let errMsg = 'Server connection error';
@@ -308,7 +335,7 @@ export const useChatStream = (
           get current() { return isAiMessageAdded; },
           set current(val) { isAiMessageAdded = val; }
         },
-        isStoppedRef,
+        isStoppedRef: localStoppedRef,
         isDoneRef: {
           get current() { return isDone; },
           set current(val) { isDone = val; }
@@ -318,8 +345,10 @@ export const useChatStream = (
         setMessages,
         setActiveSessionId,
         backgroundStreams,
-        onNewSession: (id) => {
-          activeSessionIdRef.current = id;
+        onNewSession: (id, isActive) => {
+          if (isActive) {
+            activeSessionIdRef.current = id;
+          }
           if (!sessionId) {
             useGenerationStore.getState().removeGeneration('new');
             useGenerationStore.getState().addGeneration(id, controller);
@@ -368,7 +397,7 @@ export const useChatStream = (
               }
             }
           }
-          if (isStoppedRef.current || isDone) break;
+          if (localStoppedRef.current || isDone) break;
         }
       } catch (readErr) {
         if (readErr.name !== 'AbortError' && readErr.message !== 'BodyStreamBuffer was aborted') {
@@ -380,7 +409,7 @@ export const useChatStream = (
       }
 
       didAutoNavigate = false;
-      if (!isDetached && newSessionId && !sessionId) {
+      if (!isDetached && newSessionId && !sessionId && !isUnmountedRef.current && !currentSessionIdRef.current) {
         navigate(`/chat/${newSessionId}`);
         didAutoNavigate = true;
       }
@@ -407,7 +436,7 @@ export const useChatStream = (
       const finalTargetId = newSessionId || originalSessionId || 'new';
 
       if (finalTargetId) {
-        if (!isStoppedRef.current && currentMessages && currentMessages.length > 0) {
+        if (!localStoppedRef.current && currentMessages && currentMessages.length > 0) {
           messageCache.set(finalTargetId, currentMessages);
         }
 
@@ -471,7 +500,7 @@ export const useChatStream = (
         signal: controller.signal
       };
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/chat/stream/${targetSessionId}`, fetchOptions);
+      const response = await fetchWithAuthRetry(`${import.meta.env.VITE_API_URL}/chat/stream/${targetSessionId}`, fetchOptions);
 
       if (!response.ok) {
         throw new Error('Không thể kết nối lại luồng');
@@ -607,7 +636,7 @@ export const useChatStream = (
       const currentMsgs = latestMessages.current;
 
       if (userIndex >= 0 && currentMsgs[userIndex] && currentMsgs[userIndex].role === 'user') {
-        latestHandleSend.current(currentMsgs[userIndex].content);
+        latestHandleSend.current(currentMsgs[userIndex].content, true, userIndex);
       }
     };
 

@@ -56,7 +56,6 @@ const chatController = {
     }),
 
     truncateLastAIMessage: catchAsync(async (req, res, next) => {
-        streamManager.markAsStopped(req.params.id);
         const result = await chatService.truncateLastAIMessage(req.params.id, req.user.id, req.body.content);
         return res.status(200).json(result);
     })

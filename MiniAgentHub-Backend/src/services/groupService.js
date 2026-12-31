@@ -290,7 +290,15 @@ const groupService = {
                 }
             }
 
+            let removedUserIds = [];
             if (Array.isArray(userIds)) {
+                const previousMembers = await UserGroup.findAll({
+                    where: { group_id: id },
+                    attributes: ['user_id'],
+                    transaction
+                });
+                removedUserIds = previousMembers.map((m) => m.user_id);
+
                 await UserGroup.destroy({ where: { group_id: id }, transaction });
                 if (userIds.length > 0) {
                     const records = [...new Set(userIds)].map(uid => ({ group_id: id, user_id: uid }));
@@ -299,7 +307,10 @@ const groupService = {
             }
 
             await transaction.commit();
-            await invalidateGroupUsersCache(id, Array.isArray(userIds) ? userIds : []);
+            await invalidateGroupUsersCache(id, [
+                ...removedUserIds,
+                ...(Array.isArray(userIds) ? userIds : [])
+            ]);
         } catch (error) {
             await transaction.rollback();
             throw error;

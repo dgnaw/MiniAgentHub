@@ -50,15 +50,15 @@ const User = sequelize.define('User', {
         allowNull: true,
     },
     groq_api_key: {
-        type: DataTypes.STRING(255),
+        type: DataTypes.TEXT,
         allowNull: true,
     },
     gemini_api_key: {
-        type: DataTypes.STRING(255),
+        type: DataTypes.TEXT,
         allowNull: true,
     },
     openrouter_api_key: {
-        type: DataTypes.STRING(255),
+        type: DataTypes.TEXT,
         allowNull: true,
     },
     flowise_api_url: {

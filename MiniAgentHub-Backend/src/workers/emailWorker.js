@@ -1,5 +1,5 @@
 const { Worker } = require('bullmq');
-const { connection } = require('../config/queue');
+const { createWorkerConnection } = require('../config/queue');
 const { sendWelcomeEmail, sendResetPasswordEmail } = require('../utils/emailService');
 
 const processEmailJob = async (job) => {
@@ -18,7 +18,9 @@ let emailWorker = null;
 const isRedisEnabled = process.env.USE_REDIS !== 'false';
 
 if (isRedisEnabled) {
-    emailWorker = new Worker('emailQueue', processEmailJob, { connection });
+    emailWorker = new Worker('emailQueue', processEmailJob, {
+        connection: createWorkerConnection('BullMQ EmailWorker')
+    });
 
     emailWorker.on('completed', job => {
         console.log(`[Worker] Job ${job.id} has completed!`);

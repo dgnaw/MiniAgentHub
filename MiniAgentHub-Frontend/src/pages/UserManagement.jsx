@@ -279,11 +279,11 @@ const UserManagement = () => {
                </span>
             </div>
             <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
-              {(user?.role === 'Admin' || permissions.includes('USER_U')) && (
+              {(user?.role === 'Admin' || (permissions.includes('GROUP_R') && permissions.includes('GROUP_U'))) && (
                 <button 
                   onClick={handleOpenAddGroupModal}
                   disabled={selectedUserIds.length === 0}
-                  className={`text-xs font-bold tracking-widest flex items-center gap-2 transition-colors ${selectedUserIds.length === 0 ? 'text-gray-600 cursor-not-allowed' : 'text-[#a5c6f7] hover:text-white'}`}
+                  className={`text-xs font-bold tracking-widest flex items-center gap-2 transition-colors ${selectedUserIds.length === 0 ? 'text-gray-400 dark:text-gray-600 cursor-not-allowed' : 'text-blue-600 hover:text-blue-700 dark:text-[#a5c6f7] dark:hover:text-white'}`}
                 >
                   <UserPlus size={14} /> {t('userManagement.addToGroup')}
                 </button>

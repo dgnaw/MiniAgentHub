@@ -62,7 +62,8 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
 
   const isAdmin = user?.role === 'Admin';
   const canUpdate = isAdmin || userPermissions.includes('GROUP_U');
-  const canAttachStores = isAdmin || userPermissions.includes('DOCSTORE_VIEW') || userPermissions.includes('DOCSTORE_CREATE') || userPermissions.includes('DOCSTORE_UPDATE');
+  const canViewUsers = isAdmin || userPermissions.includes('USER_R');
+  const canAttachStores = isAdmin || userPermissions.includes('DOCSTORE_VIEW');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [members, setMembers] = useState([]);
@@ -85,6 +86,8 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
     if (!isOpen) return;
 
     setFormError('');
+    setSearchQuery('');
+    setShowSuggestions(false);
     setGroupName(initialData?.group_name || initialData?.name || '');
     setDescription(initialData?.description || '');
 
@@ -121,16 +124,18 @@ const GroupFormModal = ({ isOpen, onClose, onSave, mode = 'create', initialData 
   useEffect(() => {
     if (!isOpen) return;
 
-    axiosClient.get('/users')
-      .then((res) => setAllUsers(Array.isArray(res) ? res : (res.data || [])))
-      .catch((err) => console.error('Error fetching user list:', err));
+    if (canViewUsers && (mode === 'create' || mode === 'members')) {
+      axiosClient.get('/users')
+        .then((res) => setAllUsers(Array.isArray(res) ? res : (res.data || [])))
+        .catch((err) => console.error('Error fetching user list:', err));
+    }
 
     if (canAttachStores && (mode === 'create' || mode === 'update')) {
       axiosClient.get('/document-stores')
         .then((res) => setAvailableStores(res.data || []))
         .catch(() => setAvailableStores([]));
     }
-  }, [isOpen, canAttachStores, mode]);
+  }, [isOpen, canAttachStores, canViewUsers, mode]);
 
   if (!isOpen) return null;
 

@@ -20,6 +20,12 @@ const useGenerationStore = create((set) => ({
     const newMap = new Map(state.generatingSessions);
     newMap.delete(sessionId);
     return { generatingSessions: newMap };
+  }),
+  stopAllGenerations: () => set((state) => {
+    state.generatingSessions.forEach((controller) => {
+      try { controller.abort(); } catch (_) {}
+    });
+    return { generatingSessions: new Map() };
   })
 }));
 

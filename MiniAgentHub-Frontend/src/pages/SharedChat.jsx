@@ -194,7 +194,7 @@ const SharedChat = () => {
                                       <div key={`img-${i}`} className="relative group inline-block">
                                         <img 
                                           src={imgSrc} 
-                                          alt="undefined" 
+                                          alt={match[1] || 'Attachment'} 
                                           className="max-h-64 w-auto rounded-2xl object-contain shadow-sm cursor-zoom-in" 
                                           onClick={() => setFullScreenImage(imgSrc)}
                                         />
@@ -208,7 +208,7 @@ const SharedChat = () => {
                                           <div className="p-1.5 bg-white/20 rounded-lg">
                                             <Paperclip size={16} />
                                           </div>
-                                          <span className="text-sm font-medium truncate max-w-[200px]">undefined</span>
+                                          <span className="text-sm font-medium truncate max-w-[200px]">{match[1]}</span>
                                         </div>
                                       ))}
                                       {contentText && <span className="whitespace-pre-wrap">{contentText}</span>}
@@ -235,7 +235,7 @@ const SharedChat = () => {
                                     if (href?.startsWith('/api/uploads/')) {
                                       return (
                                         <span className="text-blue-500 font-medium cursor-default">
-                                          undefined
+                                          {children}
                                         </span>
                                       );
                                     }
@@ -244,7 +244,7 @@ const SharedChat = () => {
                                   img: ({node, src, alt, ...props}) => {
                                     const backendUrl = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : '';
                                     const finalSrc = src?.startsWith('/api/uploads') ? `${backendUrl}${src}` : src;
-                                    return <img src={finalSrc} alt="undefined" className="max-w-full max-h-96 object-contain rounded-lg border border-gray-200 dark:border-[#333] shadow-sm my-2 cursor-zoom-in" onClick={() => setFullScreenImage(finalSrc)} {...props} />;
+                                    return <img src={finalSrc} alt={alt || 'Image'} className="max-w-full max-h-96 object-contain rounded-lg border border-gray-200 dark:border-[#333] shadow-sm my-2 cursor-zoom-in" onClick={() => setFullScreenImage(finalSrc)} {...props} />;
                                   },
                                   table: ({node, ...props}) => <div className="overflow-x-auto my-4 rounded-lg border border-gray-200 dark:border-[#2b2d31]"><table className="min-w-full divide-y divide-gray-200 dark:divide-[#2b2d31] text-sm" {...props} /></div>,
                                   thead: ({ node, ...props }) => <thead className="bg-gray-100 dark:bg-gray-800/80" {...props} />,

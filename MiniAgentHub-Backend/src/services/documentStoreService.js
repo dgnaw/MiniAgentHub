@@ -2,6 +2,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const { Op } = require('sequelize');
+const { sequelize } = require('../config/database');
 const {
     DocumentStore,
     DocumentStoreLoader,
@@ -250,31 +251,41 @@ const documentStoreService = {
             throw new AppError(`Lỗi xử lý file bên RAG Service: ${detail}`, 'INTERNAL_ERROR');
         }
 
-        const loader = await DocumentStoreLoader.create({
-            store_id: storeId,
-            loader_type: ext.replace('.', ''),
-            file_name: safeBase,
-            original_name: originalName,
-            file_size: file.size || 0,
-            storage_path: finalPath,
-            splitter_type: splitterType,
-            splitter_config: { chunkSize, chunkOverlap, customSeparator },
-            total_chunks: processed.total_chunks || 0,
-            total_chars: processed.total_chars || 0,
-            status: 'SYNC',
-            uploaded_by: userId
-        });
+        const transaction = await sequelize.transaction();
+        let loader;
+        try {
+            loader = await DocumentStoreLoader.create({
+                store_id: storeId,
+                loader_type: ext.replace('.', ''),
+                file_name: safeBase,
+                original_name: originalName,
+                file_size: file.size || 0,
+                storage_path: finalPath,
+                splitter_type: splitterType,
+                splitter_config: { chunkSize, chunkOverlap, customSeparator },
+                total_chunks: processed.total_chunks || 0,
+                total_chars: processed.total_chars || 0,
+                status: 'SYNC',
+                uploaded_by: userId
+            }, { transaction });
 
-        const chunkRows = (processed.chunks || []).map((c, idx) => ({
-            store_id: storeId,
-            loader_id: loader.id,
-            chunk_no: c.chunk_no || idx + 1,
-            page_content: c.page_content || '',
-            metadata: c.metadata || { file_name: originalName }
-        }));
+            const chunkRows = (processed.chunks || []).map((c, idx) => ({
+                store_id: storeId,
+                loader_id: loader.id,
+                chunk_no: c.chunk_no || idx + 1,
+                page_content: c.page_content || '',
+                metadata: c.metadata || { file_name: originalName }
+            }));
 
-        if (chunkRows.length > 0) {
-            await DocumentStoreFileChunk.bulkCreate(chunkRows);
+            if (chunkRows.length > 0) {
+                await DocumentStoreFileChunk.bulkCreate(chunkRows, { transaction });
+            }
+
+            await transaction.commit();
+        } catch (dbErr) {
+            await transaction.rollback();
+            await fsp.unlink(finalPath).catch(() => {});
+            throw dbErr;
         }
 
         await recomputeStoreStats(storeId, 'STALE');
@@ -377,7 +388,13 @@ const documentStoreService = {
             throw new AppError('Document Store chưa có tài liệu nào để Upsert.', 'BAD_REQUEST');
         }
 
-        await DocumentStore.update({ status: 'UPSERTING' }, { where: { id: storeId } });
+        const [lockedCount] = await DocumentStore.update(
+            { status: 'UPSERTING' },
+            { where: { id: storeId, status: { [Op.ne]: 'UPSERTING' } } }
+        );
+        if (lockedCount === 0) {
+            throw new AppError('Document Store đang trong quá trình Upsert Vector DB. Vui lòng chờ hoàn tất.', 'CONFLICT');
+        }
 
         let totalUpserted = 0;
         try {

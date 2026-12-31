@@ -54,7 +54,12 @@ app.use(authenticateToken);
 
 // Block direct static access to private internal RAG document folders
 app.use('/api/uploads', (req, res, next) => {
-    const normalized = decodeURIComponent(req.path || '').toLowerCase();
+    let normalized = '';
+    try {
+        normalized = decodeURIComponent(req.path || '').toLowerCase();
+    } catch {
+        return res.status(400).json({ message: 'Đường dẫn tệp không hợp lệ.' });
+    }
     if (
         normalized.includes('docstores') ||
         normalized.includes('group_docs') ||
@@ -89,8 +94,11 @@ const startServer = async () => {
 
         // Safe additive column migrations for existing databases
         await sequelize.query(`
-            ALTER TABLE users ADD COLUMN IF NOT EXISTS gemini_api_key VARCHAR(255);
-            ALTER TABLE users ADD COLUMN IF NOT EXISTS openrouter_api_key VARCHAR(255);
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS gemini_api_key TEXT;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS openrouter_api_key TEXT;
+            ALTER TABLE users ALTER COLUMN groq_api_key TYPE TEXT;
+            ALTER TABLE users ALTER COLUMN gemini_api_key TYPE TEXT;
+            ALTER TABLE users ALTER COLUMN openrouter_api_key TYPE TEXT;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;

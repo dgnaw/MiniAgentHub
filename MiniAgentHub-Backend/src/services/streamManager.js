@@ -7,25 +7,38 @@ class StreamManager {
     }
 
     addStream(sessionId, userId = null) {
-        if (!this.activeStreams.has(sessionId)) {
-            const emitter = new EventEmitter();
-            emitter.on('error', () => {});  
-            this.activeStreams.set(sessionId, {
-                emitter: emitter,
-                userId: userId ? String(userId) : null,
-                fullText: '', // Khôi phục lại biến in-memory để làm fallback
-                isDone: false,
-                isStopped: false,
-                error: null,
-                newSessionId: null
-            });
-            
-            if (redisClient.set) {
-                redisClient.set(`stream:${sessionId}`, '', 'EX', 10 * 60).catch(() => {});
-            }
-            
-            setTimeout(() => this.removeStream(sessionId), 10 * 60 * 1000);
+        if (this.activeStreams.has(sessionId)) {
+            this.removeStream(sessionId);
         }
+        const emitter = new EventEmitter();
+        emitter.on('error', () => {});
+        const autoRemoveTimer = setTimeout(() => this.removeStream(sessionId), 10 * 60 * 1000);
+        this.activeStreams.set(sessionId, {
+            emitter,
+            userId: userId ? String(userId) : null,
+            fullText: '',
+            isDone: false,
+            isStopped: false,
+            error: null,
+            newSessionId: null,
+            autoRemoveTimer,
+            postDisconnectTimer: null
+        });
+
+        if (redisClient.set) {
+            redisClient.set(`stream:${sessionId}`, '', 'EX', 10 * 60).catch(() => {});
+        }
+    }
+
+    scheduleRemove(sessionId, delayMs = 3 * 60 * 1000) {
+        const streamData = this.getStream(sessionId);
+        if (!streamData) return;
+        if (streamData.postDisconnectTimer) {
+            clearTimeout(streamData.postDisconnectTimer);
+        }
+        streamData.postDisconnectTimer = setTimeout(() => {
+            this.removeStream(sessionId);
+        }, delayMs);
     }
 
     getStream(sessionId) {
@@ -77,6 +90,8 @@ class StreamManager {
     removeStream(sessionId) {
         const streamData = this.getStream(sessionId);
         if (streamData) {
+            if (streamData.autoRemoveTimer) clearTimeout(streamData.autoRemoveTimer);
+            if (streamData.postDisconnectTimer) clearTimeout(streamData.postDisconnectTimer);
             streamData.emitter.removeAllListeners();
             this.activeStreams.delete(sessionId);
             if (redisClient.del) {
@@ -93,15 +108,16 @@ class StreamManager {
     }
     
     async getFullText(sessionId) {
+        const inMemory = this.activeStreams.get(sessionId)?.fullText || '';
         if (redisClient.get) {
             try {
                 const text = await redisClient.get(`stream:${sessionId}`);
-                return text || '';
+                return text || inMemory;
             } catch (err) {
-                return this.activeStreams.get(sessionId)?.fullText || '';
+                return inMemory;
             }
         }
-        return this.activeStreams.get(sessionId)?.fullText || '';
+        return inMemory;
     }
 }
 

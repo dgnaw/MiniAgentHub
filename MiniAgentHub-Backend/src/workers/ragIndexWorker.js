@@ -1,5 +1,5 @@
 const { Worker } = require('bullmq');
-const { connection } = require('../config/queue');
+const { createWorkerConnection } = require('../config/queue');
 const { GroupDocument } = require('../models');
 const ragClient = require('../services/ragClient');
 
@@ -42,9 +42,9 @@ const processRagIndexJob = async (job) => {
 
 let ragIndexWorker = null;
 
-if (process.env.USE_REDIS !== 'false' && connection) {
+if (process.env.USE_REDIS !== 'false') {
     ragIndexWorker = new Worker('ragIndexQueue', processRagIndexJob, {
-        connection,
+        connection: createWorkerConnection('BullMQ RagWorker'),
         concurrency: 2
     });
 

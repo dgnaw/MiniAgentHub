@@ -11,6 +11,8 @@ const crypto = require('crypto');
 const cacheHelper = require('../utils/cacheHelper');
 
 let tesseractWorkerPromise = null;
+let ocrQueue = Promise.resolve();
+
 const getTesseractWorker = () => {
     if (!tesseractWorkerPromise) {
         tesseractWorkerPromise = (async () => {
@@ -18,10 +20,22 @@ const getTesseractWorker = () => {
             const worker = await Tesseract.createWorker('vie+eng');
             console.log("Tesseract OCR Worker is ready.");
             return worker;
-        })(); 
+        })().catch((err) => {
+            tesseractWorkerPromise = null;
+            throw err;
+        });
     }
     return tesseractWorkerPromise;
-}
+};
+
+const runSerializedOcr = (filePath) => {
+    const task = ocrQueue.then(async () => {
+        const worker = await getTesseractWorker();
+        return worker.recognize(filePath);
+    });
+    ocrQueue = task.catch(() => {});
+    return task;
+};
 
 const getGroqClient = (customKey) => {
     const key = customKey || process.env.GROQ_API_KEY;
@@ -51,8 +65,7 @@ const aiService = {
                 }
             } else if (file.mimetype.startsWith('image/')) {
                 try {
-                    const worker = await getTesseractWorker();
-                    const result = await worker.recognize(filePath);
+                    const result = await runSerializedOcr(filePath);
                     fileContent = result.data.text;
                     if (!fileContent.trim()) {
                         fileContent = aiPrompts.FILE_READ_ERRORS.OCR_NO_TEXT;
@@ -200,6 +213,7 @@ const aiService = {
         let geminiInlineUploads = [];
 
         let allExtractedTexts = '';
+        const pathsToCleanupOnError = new Set((files || []).map((f) => f.path).filter(Boolean));
         try {
             if (files && files.length > 0) {
                 const processFilterPromises = files.map(async (file) => {
@@ -209,18 +223,21 @@ const aiService = {
                     let replacement = null;
 
                     const safeName = file.originalname.replace(/[\\]/g, '_');
-                    const fileData = await fsp.readFile(file.path);
+                    const originalTempPath = file.path;
+                    const fileData = await fsp.readFile(originalTempPath);
                     const ext = require('path').extname(file.originalname) || '';
-                    const crypto = require('crypto');
                     const hash = crypto.createHash('md5').update(fileData).digest('hex');
                     const newFilename = `${hash}${ext}`;
-                    const newPath = require('path').join(require('path').dirname(file.path), newFilename);
+                    const newPath = require('path').join(require('path').dirname(originalTempPath), newFilename);
 
                     if (fs.existsSync(newPath)) {
-                        await fsp.unlink(file.path);
+                        await fsp.unlink(originalTempPath).catch(() => {});
+                        pathsToCleanupOnError.delete(originalTempPath);
                         file.path = newPath;
                     } else {
-                        await fsp.rename(file.path, newPath);
+                        await fsp.rename(originalTempPath, newPath);
+                        pathsToCleanupOnError.delete(originalTempPath);
+                        pathsToCleanupOnError.add(newPath);
                         file.path = newPath;
                     }
 
@@ -287,11 +304,9 @@ const aiService = {
             }
         } catch (err) {
             console.error("Error processing attachment:", err);
-            if (files && files.length > 0) {
-                for (const file of files) {
-                    if (file.path && fs.existsSync(file.path)) {
-                        await fsp.unlink(file.path).catch(() => { });
-                    }
+            for (const cleanupPath of pathsToCleanupOnError) {
+                if (cleanupPath && fs.existsSync(cleanupPath)) {
+                    await fsp.unlink(cleanupPath).catch(() => { });
                 }
             }
             if (err instanceof AppError) throw err;

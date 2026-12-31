@@ -26,16 +26,30 @@ const LoaderPreviewPage = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [expandedChunk, setExpandedChunk] = useState(null);
 
+  const validateChunkParams = () => {
+    const size = Number(chunkSize);
+    const overlap = Number(chunkOverlap);
+    if (!Number.isFinite(size) || size < 100 || size > 8000) {
+      toast.error('Chunk Size phải nằm trong khoảng 100 đến 8000.');
+      return false;
+    }
+    if (!Number.isFinite(overlap) || overlap < 0 || overlap >= size) {
+      toast.error('Chunk Overlap phải >= 0 và nhỏ hơn Chunk Size.');
+      return false;
+    }
+    return true;
+  };
+
   const buildFormData = () => {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('splitterType', splitterType);
     fd.append('chunkSize', String(chunkSize));
     fd.append('chunkOverlap', String(chunkOverlap));
-    if (splitterType === 'markdown' && customSeparator.trim()) {
+    if (splitterType === 'markdown' && customSeparator.length > 0) {
       fd.append('customSeparator', customSeparator);
     }
-    fd.append('previewLimit', String(previewLimit));
+    fd.append('previewLimit', String(Math.max(1, Math.min(100, Number(previewLimit) || 20))));
     return fd;
   };
 
@@ -44,6 +58,7 @@ const LoaderPreviewPage = () => {
       toast.error(t('docstore.pickFilePreviewErr'));
       return;
     }
+    if (!validateChunkParams()) return;
     setIsPreviewing(true);
     try {
       const res = await axiosClient.post(`/document-stores/${storeId}/loaders/preview`, buildFormData(), {
@@ -67,6 +82,7 @@ const LoaderPreviewPage = () => {
       toast.error(t('docstore.pickFileSaveErr'));
       return;
     }
+    if (!validateChunkParams()) return;
     setIsProcessing(true);
     try {
       await axiosClient.post(`/document-stores/${storeId}/loaders/process`, buildFormData(), {

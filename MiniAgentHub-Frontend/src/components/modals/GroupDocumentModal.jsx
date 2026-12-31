@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, Upload, FileText, Trash2, RefreshCw, CheckCircle2, AlertCircle, Loader2, Database } from 'lucide-react';
 import axiosClient from '../../services/axiosClient';
 import useAuthStore from '../../store/authStore';
+import ConfirmModal from './ConfirmModal';
 import toast from 'react-hot-toast';
 
 const formatBytes = (bytes = 0) => {
@@ -48,7 +49,11 @@ const GroupDocumentModal = ({ isOpen, group, onClose, onUpdated }) => {
   const [docs, setDocs] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [busyDocId, setBusyDocId] = useState(null);
+  const [confirmDeleteDoc, setConfirmDeleteDoc] = useState(null);
   const fileInputRef = useRef(null);
+  const onUpdatedRef = useRef(onUpdated);
+  onUpdatedRef.current = onUpdated;
 
   const fetchDocs = useCallback(async (silent = false) => {
     if (!group?.id) return;
@@ -58,7 +63,7 @@ const GroupDocumentModal = ({ isOpen, group, onClose, onUpdated }) => {
       const list = res.data || [];
       setDocs(list);
     } catch (err) {
-      if (!silent) toast.error(err.message || 'Không thể tải danh sách tài liệu.');
+      if (!silent) toast.error(err.response?.data?.message || err.message || 'Không thể tải danh sách tài liệu.');
     } finally {
       if (!silent) setIsLoading(false);
     }
@@ -66,23 +71,28 @@ const GroupDocumentModal = ({ isOpen, group, onClose, onUpdated }) => {
 
   useEffect(() => {
     if (isOpen && group?.id) {
+      setDocs([]);
       fetchDocs();
     }
   }, [isOpen, group?.id, fetchDocs]);
 
+  const hasPending = docs.some((d) => d.status === 'pending' || d.status === 'indexing');
+
   // Poll while any document is still indexing/pending
   useEffect(() => {
-    if (!isOpen || !group?.id) return;
-    const hasPending = docs.some((d) => d.status === 'pending' || d.status === 'indexing');
-    if (!hasPending) return;
+    if (!isOpen || !group?.id || !hasPending) return;
+    let active = true;
 
     const timer = setInterval(() => {
       fetchDocs(true).then(() => {
-        if (onUpdated) onUpdated();
+        if (active && onUpdatedRef.current) onUpdatedRef.current();
       });
     }, 3000);
-    return () => clearInterval(timer);
-  }, [isOpen, group?.id, docs, fetchDocs, onUpdated]);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [isOpen, group?.id, hasPending, fetchDocs]);
 
   if (!isOpen || !group) return null;
 
@@ -100,33 +110,43 @@ const GroupDocumentModal = ({ isOpen, group, onClose, onUpdated }) => {
       });
       toast.success('Đã tải lên tài liệu! Hệ thống đang lập chỉ mục RAG...');
       await fetchDocs(true);
-      if (onUpdated) onUpdated();
+      if (onUpdatedRef.current) onUpdatedRef.current();
     } catch (err) {
-      toast.error(err.message || 'Tải tài liệu thất bại.');
+      toast.error(err.response?.data?.message || err.message || 'Tải tài liệu thất bại.');
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleDelete = async (docId) => {
+  const executeDelete = async () => {
+    if (!confirmDeleteDoc) return;
+    const docId = confirmDeleteDoc.id;
+    setBusyDocId(docId);
     try {
       await axiosClient.delete(`/groups/${group.id}/documents/${docId}`);
       toast.success('Đã xóa tài liệu khỏi kho nhóm.');
       await fetchDocs(true);
-      if (onUpdated) onUpdated();
+      if (onUpdatedRef.current) onUpdatedRef.current();
     } catch (err) {
-      toast.error(err.message || 'Không thể xóa tài liệu.');
+      toast.error(err.response?.data?.message || err.message || 'Không thể xóa tài liệu.');
+    } finally {
+      setBusyDocId(null);
+      setConfirmDeleteDoc(null);
     }
   };
 
   const handleReindex = async (docId) => {
+    if (busyDocId) return;
+    setBusyDocId(docId);
     try {
       await axiosClient.post(`/groups/${group.id}/documents/${docId}/reindex`);
       toast.success('Đang lập chỉ mục lại tài liệu...');
       await fetchDocs(true);
     } catch (err) {
-      toast.error(err.message || 'Không thể lập chỉ mục lại.');
+      toast.error(err.response?.data?.message || err.message || 'Không thể lập chỉ mục lại.');
+    } finally {
+      setBusyDocId(null);
     }
   };
 
@@ -242,17 +262,19 @@ const GroupDocumentModal = ({ isOpen, group, onClose, onUpdated }) => {
                       {canUpload && doc.status === 'failed' && (
                         <button
                           onClick={() => handleReindex(doc.id)}
+                          disabled={busyDocId === doc.id}
                           title="Lập chỉ mục lại"
-                          className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
+                          className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors disabled:opacity-50"
                         >
-                          <RefreshCw size={15} />
+                          <RefreshCw size={15} className={busyDocId === doc.id ? 'animate-spin' : ''} />
                         </button>
                       )}
                       {canDelete && (
                         <button
-                          onClick={() => handleDelete(doc.id)}
+                          onClick={() => setConfirmDeleteDoc(doc)}
+                          disabled={busyDocId === doc.id}
                           title="Xóa tài liệu"
-                          className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
+                          className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors disabled:opacity-50"
                         >
                           <Trash2 size={15} />
                         </button>
@@ -265,6 +287,16 @@ const GroupDocumentModal = ({ isOpen, group, onClose, onUpdated }) => {
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(confirmDeleteDoc)}
+        title="Xóa tài liệu"
+        message={`Bạn có chắc muốn xóa tài liệu "${confirmDeleteDoc?.original_name || ''}" khỏi kho nhóm?`}
+        onConfirm={executeDelete}
+        onClose={() => setConfirmDeleteDoc(null)}
+        confirmText="Xóa"
+        cancelText="Hủy"
+      />
     </div>
   );
 };
