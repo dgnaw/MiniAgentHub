@@ -83,10 +83,10 @@ export const createSSEHandlers = (context) => {
             }
 
             const chunkContent = typeof data === 'string' ? data : (data.content || data.chunk || '');
-            const words = chunkContent.match(/\S+|\s+/g) || [];
-            
+            const words = chunkContent.match(/\S+\s*|\s+/g) || [];
+
             if (setIsReconnecting) setIsReconnecting(false);
-            
+
             for (const word of words) {
                 if (isStoppedRef.current || isDoneRef.current) break;
 
@@ -95,10 +95,10 @@ export const createSSEHandlers = (context) => {
                     ...currentMessages[currentMessages.length - 1],
                     content: aiTextRef.current
                 };
-                
+
                 const currentNewSessionId = newSessionIdRef.current;
                 const isActive = !isUnmountedRef.current && (currentSessionIdRef.current === originalSessionId || currentSessionIdRef.current === currentNewSessionId);
-                
+
                 const targetSessionId = currentNewSessionId || originalSessionId;
                 if (targetSessionId) {
                     backgroundStreams.set(targetSessionId, currentMessages);
@@ -109,7 +109,7 @@ export const createSSEHandlers = (context) => {
                     setMessages([...currentMessages]);
                 }
 
-                const delayTime = 5;
+                const delayTime = 2;
                 await new Promise(resolve => setTimeout(resolve, delayTime));
             }
         },

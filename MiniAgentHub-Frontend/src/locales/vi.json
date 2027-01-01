@@ -104,6 +104,7 @@
   },
 
   "dashboard": {
+    "newChat": "Cuộc trò chuyện mới",
     "greeting": "Xin chào, {{name}}",
     "subtitle": "Tôi có thể giúp gì cho công việc của bạn hôm nay?",
     "card1Title": "Phân tích các tập dữ liệu phức tạp",
@@ -471,6 +472,13 @@
     "tooltipAttachStores": "Gắn Kho lưu trữ (RAG)"
   },
   "docstore": {
+    "selectedFilesCount": "Đã chọn {{count}} tệp",
+    "clearAllFiles": "Xóa tất cả",
+    "clickFileToPreview": "Bấm vào 1 tệp bất kỳ để chọn xem trước đoạn cắt",
+    "batchProgress": "Đang xử lý {{done}} / {{total}} tệp...",
+    "batchAllSuccess": "Đã chia đoạn và lưu thành công {{count}} tệp! Hãy bấm Đồng bộ dữ liệu AI.",
+    "batchPartialSuccess": "Hoàn tất: {{ok}} tệp thành công, {{fail}} tệp thất bại.",
+    "previewingFile": "Đang xem trước: {{name}}",
     "queryNoResults": "Không tìm thấy đoạn văn bản nào phù hợp với câu hỏi này trong Kho lưu trữ.",
     "chunkSizeErr": "Kích thước đoạn phải nằm trong khoảng 100 đến 8000.",
     "chunkOverlapErr": "Độ gối đoạn phải ≥ 0 và nhỏ hơn kích thước đoạn.",

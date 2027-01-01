@@ -2,7 +2,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const { Sequelize } = require('sequelize');
-const { Group, GroupDocument, User, Role, UserGroup } = require('../models');
+const { Group, GroupDocument, User, Role, UserGroup, Permission } = require('../models');
 const { ragIndexQueue } = require('../config/queue');
 const ragClient = require('./ragClient');
 const AppError = require('../utils/AppError');
@@ -35,8 +35,17 @@ const documentService = {
             WHERE gds.group_id = "Group"."id"
         )`);
 
+        const internalChatInclude = [{
+            model: Permission,
+            attributes: [],
+            where: { permission_key: 'INTERNAL_CHAT' },
+            through: { attributes: [] },
+            required: true
+        }];
+
         if (isAdmin) {
             return await Group.findAll({
+                include: internalChatInclude,
                 attributes: {
                     include: [
                         [docCountLiteral, 'indexed_doc_count'],
@@ -56,6 +65,7 @@ const documentService = {
 
         return await Group.findAll({
             where: { id: groupIds },
+            include: internalChatInclude,
             attributes: {
                 include: [
                     [docCountLiteral, 'indexed_doc_count'],

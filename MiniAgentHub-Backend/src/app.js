@@ -106,6 +106,8 @@ const startServer = async () => {
             ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
             ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS chat_type VARCHAR(20) NOT NULL DEFAULT 'personal';
             ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS group_id UUID;
+            UPDATE document_store_loaders SET status = 'SYNC' WHERE status = 'UPSERTING';
+            UPDATE document_stores SET status = 'STALE' WHERE status = 'UPSERTING';
         `);
         
         const server = app.listen(PORT, () => {

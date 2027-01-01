@@ -114,12 +114,16 @@ const ragStrategy = {
             messagesOverride
         });
 
+        let fullResponse = '';
         for await (const event of stream) {
+            if (event.chunk) fullResponse += event.chunk;
             yield event;
             if (event.error) return;
         }
 
-        if (shouldReturnSources && sources.length > 0) {
+        const isNotFoundResponse = /(không tìm thấy thông tin|không có thông tin|không được đề cập|ngoài phạm vi tài liệu|not found in.*(document|knowledge)|no relevant information)/i.test(fullResponse);
+
+        if (shouldReturnSources && sources.length > 0 && !isNotFoundResponse) {
             const sourceLinks = sources.map((s) => `\`${s}\``).join(', ');
             yield { chunk: `\n\n---\n**Nguồn tài liệu nội bộ:** ${sourceLinks}` };
         }

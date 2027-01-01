@@ -1,10 +1,37 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import rehypeKatex from 'rehype-katex';
 import toast from 'react-hot-toast';
 import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+const sanitizeSchema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    code: [
+      ...(defaultSchema.attributes?.code || []),
+      ['className', 'math-inline', 'math-display', 'language-math'],
+    ],
+  },
+};
+
+const normalizeMathDelimiters = (text) => {
+  if (!text || typeof text !== 'string') return '';
+  const parts = text.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part;
+      return part
+        .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
+        .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr.trim()}$`);
+    })
+    .join('');
+};
 
 const PreBlock = ({ children, ...props }) => {
   const [copied, setCopied] = useState(false);
@@ -66,7 +93,8 @@ const AiMessage = React.memo(({ content, index, setViewedFile }) => {
     <div className="flex flex-col items-start w-full">
       <div className="max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-3.5 text-[15px] leading-relaxed bg-white dark:bg-[#1e1f24] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#2a2b30] rounded-bl-sm break-words overflow-x-auto">
         <ReactMarkdown
-          rehypePlugins={[rehypeRaw, rehypeSanitize]}
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
           components={{
             p: ({ node, ...props }) => <p className="mb-2 last:mb-0 leading-relaxed" {...props} />,
             ul: ({ node, ...props }) => <ul className="list-disc ml-5 mb-2 space-y-1" {...props} />,
@@ -111,7 +139,7 @@ const AiMessage = React.memo(({ content, index, setViewedFile }) => {
             td: ({ node, ...props }) => <td className="px-4 py-3 border-t border-gray-200 dark:border-gray-700" {...props} />
           }}
         >
-          {content}
+          {normalizeMathDelimiters(content)}
         </ReactMarkdown>
       </div>
       <div className="flex items-center gap-3 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity mt-1.5 ml-2">

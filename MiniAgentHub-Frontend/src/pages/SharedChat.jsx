@@ -3,11 +3,38 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Loader2, AlertCircle, Check, Copy, Mic, Paperclip, ArrowUp, ArrowDown, ChevronDown, Sun, Moon, Plus, Send, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import rehypeKatex from 'rehype-katex';
 import axiosClient from '../services/axiosClient';
 import useThemeStore from '../store/themeStore';
 import useAuthStore from '../store/authStore';
+
+const sanitizeSchema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    code: [
+      ...(defaultSchema.attributes?.code || []),
+      ['className', 'math-inline', 'math-display', 'language-math'],
+    ],
+  },
+};
+
+const normalizeMathDelimiters = (text) => {
+  if (!text || typeof text !== 'string') return '';
+  const parts = text.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part;
+      return part
+        .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `\n$$\n${expr.trim()}\n$$\n`)
+        .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr.trim()}$`);
+    })
+    .join('');
+};
 
 import Sidebar from '../components/layout/Sidebar';
 
@@ -222,7 +249,8 @@ const SharedChat = () => {
                           <div className="flex flex-col items-start w-full">
                             <div className="max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-3.5 text-[15px] leading-relaxed bg-white dark:bg-[#1e1f24] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#2a2b30] rounded-bl-sm shadow-sm">
                               <ReactMarkdown
-                                rehypePlugins={[rehypeRaw, rehypeSanitize]}
+                                remarkPlugins={[remarkGfm, remarkMath]}
+                                rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
                                 components={{
                                   p: ({ node, ...props }) => <p className="mb-2 last:mb-0 leading-relaxed" {...props} />,
                                   ul: ({ node, ...props }) => <ul className="list-disc ml-5 mb-2 space-y-1" {...props} />,
@@ -257,7 +285,7 @@ const SharedChat = () => {
                                   td: ({ node, ...props }) => <td className="px-4 py-3 border-t border-gray-200 dark:border-gray-700" {...props} />
                                 }}
                               >
-                                {msg.content}
+                                {normalizeMathDelimiters(msg.content)}
                               </ReactMarkdown>
                             </div>
                           </div>

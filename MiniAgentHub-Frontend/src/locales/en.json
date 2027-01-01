@@ -59,6 +59,7 @@
   },
 
   "dashboard": {
+    "newChat": "New chat",
     "greeting": "Hello, {{name}}",
     "subtitle": "How can I help your workflow today?",
     "card1Title": "Analyze complex data sets for patterns",
@@ -471,6 +472,13 @@
     "tooltipAttachStores": "Attach Document Stores (RAG)"
   },
   "docstore": {
+    "selectedFilesCount": "{{count}} files selected",
+    "clearAllFiles": "Clear all",
+    "clickFileToPreview": "Click any file below to select it for chunk preview",
+    "batchProgress": "Processing {{done}} / {{total}} files...",
+    "batchAllSuccess": "Processed and saved {{count}} files! Click Upsert Vector DB to sync.",
+    "batchPartialSuccess": "Completed: {{ok}} succeeded, {{fail}} failed.",
+    "previewingFile": "Previewing: {{name}}",
     "queryNoResults": "No matching chunks found in this Document Store.",
     "chunkSizeErr": "Chunk Size must be between 100 and 8000.",
     "chunkOverlapErr": "Chunk Overlap must be >= 0 and less than Chunk Size.",

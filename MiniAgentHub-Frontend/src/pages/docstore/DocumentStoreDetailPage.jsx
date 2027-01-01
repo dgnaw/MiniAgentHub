@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Sidebar from '../../components/layout/Sidebar';
@@ -28,34 +28,66 @@ const DocumentStoreDetailPage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isUpserting, setIsUpserting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState({ isOpen: false, type: '', loaderId: null, name: '' });
+  const prevStatusRef = useRef(null);
 
-  const fetchStore = useCallback(async () => {
-    setIsLoading(true);
+  const fetchStore = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const res = await axiosClient.get(`/document-stores/${storeId}`);
-      setStore(res.data);
+      const nextStore = res.data;
+      setStore(nextStore);
+
+      if (prevStatusRef.current === 'UPSERTING' && nextStore?.status && nextStore.status !== 'UPSERTING') {
+        const failedCount = (nextStore.loaders || []).filter((l) => l.status === 'FAILED').length;
+        if (failedCount > 0) {
+          toast.error(t('docstore.upsertError'));
+        } else {
+          toast.success(t('docstore.upsertSuccess'));
+        }
+        window.dispatchEvent(new CustomEvent('groups-updated'));
+      }
+      prevStatusRef.current = nextStore?.status || null;
     } catch (err) {
-      toast.error(err.response?.data?.message || err.message || t('docstore.loadDetailError'));
-      navigate('/document-stores');
+      if (!silent) {
+        toast.error(err.response?.data?.message || err.message || t('docstore.loadDetailError'));
+        navigate('/document-stores');
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [storeId, navigate, t]);
 
   useEffect(() => {
-    fetchStore();
+    prevStatusRef.current = null;
+    fetchStore(false);
   }, [fetchStore]);
+
+  const isStoreUpserting = store?.status === 'UPSERTING';
+
+  // Auto-poll every 3s while background Vector DB upsert is running
+  useEffect(() => {
+    if (!isStoreUpserting) return;
+    const timer = setInterval(() => {
+      fetchStore(true);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [isStoreUpserting, fetchStore]);
 
   const handleUpsert = async () => {
     setIsUpserting(true);
     try {
-      const res = await axiosClient.post(`/document-stores/${storeId}/upsert`, {}, { timeout: 180000 });
-      toast.success(res.message || t('docstore.upsertSuccess'));
-      await fetchStore();
-      window.dispatchEvent(new CustomEvent('groups-updated'));
+      const res = await axiosClient.post(`/document-stores/${storeId}/upsert`, {}, { timeout: 30000 });
+      if (res.async || res.status === 'UPSERTING') {
+        toast.success(res.message || t('docstore.upserting'));
+        await fetchStore(true);
+      } else {
+        toast.success(res.message || t('docstore.upsertSuccess'));
+        await fetchStore(true);
+        window.dispatchEvent(new CustomEvent('groups-updated'));
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || t('docstore.upsertError'));
-      await fetchStore();
+      await fetchStore(true);
     } finally {
       setIsUpserting(false);
     }
@@ -146,11 +178,11 @@ const DocumentStoreDetailPage = () => {
                   {canUpdate && (
                     <button
                       onClick={handleUpsert}
-                      disabled={isUpserting || !store.loaders?.length}
+                      disabled={isUpserting || isStoreUpserting || !store.loaders?.length}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
                     >
-                      {isUpserting ? <Loader2 size={15} className="animate-spin" /> : <UploadCloud size={15} />}
-                      {isUpserting ? t('docstore.upserting') : t('docstore.upsertBtn')}
+                      {(isUpserting || isStoreUpserting) ? <Loader2 size={15} className="animate-spin" /> : <UploadCloud size={15} />}
+                      {(isUpserting || isStoreUpserting) ? t('docstore.upserting') : t('docstore.upsertBtn')}
                     </button>
                   )}
 
@@ -175,6 +207,17 @@ const DocumentStoreDetailPage = () => {
                   )}
                 </div>
               </div>
+
+              {isStoreUpserting && (
+                <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/20 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-blue-700 dark:text-blue-300">
+                  <div className="flex items-center gap-2 font-medium">
+                    <Loader2 size={15} className="animate-spin shrink-0" />
+                    <span>
+                      {t('docstore.upserting')} ({(store.loaders || []).filter((l) => l.status === 'UPSERTED').length} / {(store.loaders || []).length})
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#2e2f36] rounded-xl p-4">

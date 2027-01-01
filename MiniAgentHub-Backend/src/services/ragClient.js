@@ -80,7 +80,7 @@ const ragClient = {
                 },
                 maxBodyLength: Infinity,
                 maxContentLength: Infinity,
-                timeout: 180000,
+                timeout: 300000,
             }
         );
         return res.data;

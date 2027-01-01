@@ -36,6 +36,13 @@ router.post(
     upload.single('file'),
     documentStoreController.processAndSaveLoader
 );
+router.post(
+    '/document-stores/:storeId/loaders/process-batch',
+    ragUpsertLimiter,
+    checkPermission('DOCSTORE_UPDATE'),
+    upload.array('files', 20),
+    documentStoreController.processBatchLoaders
+);
 router.delete(
     '/document-stores/:storeId/loaders/:loaderId',
     checkPermission('DOCSTORE_DELETE'),

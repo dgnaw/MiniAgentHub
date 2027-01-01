@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import axiosClient from '../../services/axiosClient';
 import StatusBadge from '../docstore/StatusBadge';
 import toast from 'react-hot-toast';
-import { X, Database, Save, ExternalLink, Loader2, Check } from 'lucide-react';
+import { X, Database, Save, ExternalLink, Loader2, Check, Maximize2 } from 'lucide-react';
 
 const GroupDocumentStoresModal = ({ isOpen, group, onClose, onSaved }) => {
   const { t } = useTranslation();
@@ -13,6 +13,7 @@ const GroupDocumentStoresModal = ({ isOpen, group, onClose, onSaved }) => {
   const [selectedMap, setSelectedMap] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [expandedStore, setExpandedStore] = useState(null);
 
   const loadData = useCallback(async () => {
     if (!group?.id) return;
@@ -118,7 +119,7 @@ const GroupDocumentStoresModal = ({ isOpen, group, onClose, onSaved }) => {
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto space-y-3 flex-1">
+        <div className="p-6 overflow-y-auto custom-scrollbar space-y-3 flex-1">
           {isLoading ? (
             <div className="py-12 flex justify-center text-gray-400">
               <Loader2 size={24} className="animate-spin" />
@@ -172,21 +173,45 @@ const GroupDocumentStoresModal = ({ isOpen, group, onClose, onSaved }) => {
 
                   {isChecked && (
                     <div className="mt-3 pt-3 border-t border-emerald-200/60 dark:border-emerald-500/20 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-semibold text-gray-500 uppercase mb-1">
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label className="block text-[11px] font-semibold text-gray-500 uppercase">
                             {t('docstore.describeKnowledge')}
                           </label>
-                          <input
-                            type="text"
-                            value={cfg.description}
-                            onChange={(e) => updateConfig(store.id, 'description', e.target.value)}
-                            placeholder={t('docstore.describeKnowledgePlaceholder')}
-                            className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-[#131417] border border-gray-200 dark:border-[#333] text-xs outline-none focus:border-emerald-500"
-                          />
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] text-gray-400">
+                              {(cfg.description || '').length} {t('docstore.charsUnit')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedStore(store)}
+                              title="Expand"
+                              className="p-1 rounded-md text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+                            >
+                              <Maximize2 size={13} />
+                            </button>
+                          </div>
                         </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-500 uppercase mb-1">
+                        <textarea
+                          rows={4}
+                          value={cfg.description}
+                          onChange={(e) => updateConfig(store.id, 'description', e.target.value)}
+                          placeholder={t('docstore.describeKnowledgePlaceholder')}
+                          className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#131417] border border-gray-200 dark:border-[#333] text-xs leading-relaxed outline-none focus:border-emerald-500 resize-y min-h-[96px] max-h-[320px] custom-scrollbar"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <label className="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cfg.return_source_documents !== false}
+                            onChange={(e) => updateConfig(store.id, 'return_source_documents', e.target.checked)}
+                            className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          {t('docstore.returnSources')}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase whitespace-nowrap">
                             {t('docstore.topKChunks')}
                           </label>
                           <input
@@ -195,19 +220,10 @@ const GroupDocumentStoresModal = ({ isOpen, group, onClose, onSaved }) => {
                             max={20}
                             value={cfg.top_k}
                             onChange={(e) => updateConfig(store.id, 'top_k', e.target.value)}
-                            className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-[#131417] border border-gray-200 dark:border-[#333] text-xs outline-none focus:border-emerald-500"
+                            className="w-16 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#131417] border border-gray-200 dark:border-[#333] text-xs text-center outline-none focus:border-emerald-500"
                           />
                         </div>
                       </div>
-                      <label className="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={cfg.return_source_documents !== false}
-                          onChange={(e) => updateConfig(store.id, 'return_source_documents', e.target.checked)}
-                          className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        {t('docstore.returnSources')}
-                      </label>
                     </div>
                   )}
                 </div>
@@ -241,6 +257,55 @@ const GroupDocumentStoresModal = ({ isOpen, group, onClose, onSaved }) => {
           </div>
         </div>
       </div>
+
+      {expandedStore && selectedMap[expandedStore.id] && (
+        <div
+          className="fixed inset-0 z-[130] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setExpandedStore(null)}
+        >
+          <div
+            className="bg-white dark:bg-[#1e1f23] border border-gray-200 dark:border-[#333] w-full max-w-3xl rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-[#2c2d33]">
+              <div>
+                <h4 className="text-base font-bold text-gray-900 dark:text-white">
+                  {t('docstore.describeKnowledge')} — {expandedStore.name}
+                </h4>
+                <span className="text-xs text-gray-400">
+                  {(selectedMap[expandedStore.id].description || '').length} {t('docstore.charsUnit')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExpandedStore(null)}
+                className="p-2 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-6 flex-1 overflow-y-auto">
+              <textarea
+                rows={14}
+                autoFocus
+                value={selectedMap[expandedStore.id].description || ''}
+                onChange={(e) => updateConfig(expandedStore.id, 'description', e.target.value)}
+                placeholder={t('docstore.describeKnowledgePlaceholder')}
+                className="w-full h-full min-h-[320px] px-4 py-3 rounded-xl bg-gray-50 dark:bg-[#131417] border border-gray-200 dark:border-[#333] text-sm leading-relaxed text-gray-900 dark:text-white outline-none focus:border-emerald-500 custom-scrollbar resize-none"
+              />
+            </div>
+            <div className="px-6 py-3.5 border-t border-gray-200 dark:border-[#2c2d33] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setExpandedStore(null)}
+                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
+              >
+                {t('docstore.close')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

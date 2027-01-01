@@ -50,3 +50,11 @@ html.dark {
   width: 0;
   height: 0;
 }
+
+/* KaTeX math block overflow & spacing */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5rem 0;
+  margin: 0.75rem 0 !important;
+}

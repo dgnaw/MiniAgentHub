@@ -253,9 +253,19 @@ const documentStoreService = {
             throw new AppError(`Lỗi xử lý file bên RAG Service: ${detail}`, 'INTERNAL_ERROR');
         }
 
+        const existingLoaders = await DocumentStoreLoader.findAll({
+            where: { store_id: storeId, original_name: originalName }
+        });
+        const existingIds = existingLoaders.map((l) => l.id);
+
         const transaction = await sequelize.transaction();
         let loader;
         try {
+            if (existingIds.length > 0) {
+                await DocumentStoreFileChunk.destroy({ where: { loader_id: existingIds }, transaction });
+                await DocumentStoreLoader.destroy({ where: { id: existingIds }, transaction });
+            }
+
             loader = await DocumentStoreLoader.create({
                 store_id: storeId,
                 loader_type: ext.replace('.', ''),
@@ -290,8 +300,57 @@ const documentStoreService = {
             throw dbErr;
         }
 
+        // Clean up old PGVector embeddings and old physical files after DB replacement commits
+        for (const oldLoader of existingLoaders) {
+            try {
+                await ragClient.deleteStoreDocVectors(storeId, oldLoader.id);
+            } catch (vecErr) {
+                console.warn(`[DocStore] Could not delete replaced vectors for ${oldLoader.original_name}:`, vecErr.message);
+            }
+            if (oldLoader.storage_path && oldLoader.storage_path !== finalPath && fs.existsSync(oldLoader.storage_path)) {
+                await fsp.unlink(oldLoader.storage_path).catch(() => {});
+            }
+        }
+
         await recomputeStoreStats(storeId, 'STALE');
         return loader;
+    },
+
+    processBatchLoaders: async (userId, storeId, files = [], config = {}) => {
+        await assertStoreAccess(userId, storeId);
+        if (!Array.isArray(files) || files.length === 0) {
+            throw new AppError('Vui lòng chọn ít nhất 1 tệp để xử lý.', 'BAD_REQUEST');
+        }
+
+        const succeeded = [];
+        const failed = [];
+
+        for (const file of files) {
+            const originalName = Buffer.from(file.originalname || 'file', 'latin1').toString('utf8');
+            try {
+                const loader = await documentStoreService.processAndSaveLoader(userId, storeId, file, config);
+                succeeded.push({
+                    id: loader.id,
+                    original_name: loader.original_name,
+                    total_chunks: loader.total_chunks || 0,
+                    total_chars: loader.total_chars || 0
+                });
+            } catch (err) {
+                if (file.path && fs.existsSync(file.path)) {
+                    await fsp.unlink(file.path).catch(() => {});
+                }
+                failed.push({
+                    original_name: originalName,
+                    error: err.message || 'Lỗi xử lý tệp'
+                });
+            }
+        }
+
+        return {
+            total: files.length,
+            succeeded,
+            failed
+        };
     },
 
     deleteLoader: async (userId, storeId, loaderId) => {
@@ -395,44 +454,60 @@ const documentStoreService = {
             { where: { id: storeId, status: { [Op.ne]: 'UPSERTING' } } }
         );
         if (lockedCount === 0) {
-            throw new AppError('Document Store đang trong quá trình Upsert Vector DB. Vui lòng chờ hoàn tất.', 'CONFLICT');
+            throw new AppError('Kho lưu trữ đang trong quá trình đồng bộ Vector DB. Vui lòng chờ hoàn tất.', 'CONFLICT');
         }
 
-        let totalUpserted = 0;
-        try {
-            for (const loader of loaders) {
-                await loader.update({ status: 'UPSERTING', error_message: null });
-                const chunks = await DocumentStoreFileChunk.findAll({
-                    where: { loader_id: loader.id },
-                    order: [['chunk_no', 'ASC']]
-                });
+        // Incremental upsert: only process non-UPSERTED loaders if any exist; otherwise full resync
+        const pendingLoaders = loaders.filter((l) => l.status !== 'UPSERTED');
+        const targetLoaders = pendingLoaders.length > 0 ? pendingLoaders : loaders;
 
-                const res = await ragClient.upsertChunks({
-                    storeId,
-                    docId: loader.id,
-                    fileName: loader.original_name,
-                    chunks
-                });
+        // Run embedding & vector upsert asynchronously so HTTP request never times out
+        setImmediate(async () => {
+            let totalUpserted = 0;
+            let failedCount = 0;
 
-                totalUpserted += res.upserted_chunks || 0;
-                await loader.update({ status: 'UPSERTED', error_message: null });
+            for (const loader of targetLoaders) {
+                try {
+                    await loader.update({ status: 'UPSERTING', error_message: null });
+                    const chunks = await DocumentStoreFileChunk.findAll({
+                        where: { loader_id: loader.id },
+                        order: [['chunk_no', 'ASC']]
+                    });
+
+                    const res = await ragClient.upsertChunks({
+                        storeId,
+                        docId: loader.id,
+                        fileName: loader.original_name,
+                        chunks
+                    });
+
+                    totalUpserted += res.upserted_chunks || 0;
+                    await loader.update({ status: 'UPSERTED', error_message: null });
+                } catch (err) {
+                    failedCount += 1;
+                    const detail = err.response?.data?.detail || err.message || 'Upsert failed';
+                    console.error(`[DocStore] Failed upserting loader ${loader.original_name}:`, detail);
+                    await loader.update({
+                        status: 'FAILED',
+                        error_message: String(detail).substring(0, 500)
+                    });
+                }
             }
 
-            await recomputeStoreStats(storeId, 'UPSERTED');
-            return {
-                message: `Upsert thành công ${totalUpserted} chunks lên Vector DB (pgvector).`,
-                upserted_chunks: totalUpserted,
-                status: 'UPSERTED'
-            };
-        } catch (err) {
-            const detail = err.response?.data?.detail || err.message || 'Upsert failed';
-            await DocumentStoreLoader.update(
-                { status: 'FAILED', error_message: String(detail).substring(0, 500) },
-                { where: { store_id: storeId, status: 'UPSERTING' } }
-            );
-            await recomputeStoreStats(storeId, 'STALE');
-            throw new AppError(`Upsert Vector DB thất bại: ${detail}`, 'INTERNAL_ERROR');
-        }
+            try {
+                await recomputeStoreStats(storeId, failedCount > 0 ? 'STALE' : 'UPSERTED');
+                console.log(`[DocStore] Background upsert finished for store ${storeId}: ${totalUpserted} chunks, ${failedCount} failed.`);
+            } catch (statErr) {
+                console.error(`[DocStore] Error recomputing stats for store ${storeId}:`, statErr.message);
+            }
+        });
+
+        return {
+            message: `Đã bắt đầu đồng bộ ${targetLoaders.length} tài liệu lên kho Vector ở chế độ nền...`,
+            queued_loaders: targetLoaders.length,
+            status: 'UPSERTING',
+            async: true
+        };
     },
 
     queryStorePlayground: async (userId, storeId, { query, topK = 5 }) => {
@@ -465,29 +540,44 @@ const documentStoreService = {
         const group = await Group.findByPk(groupId);
         if (!group) throw new AppError('group.notFound', 'NOT_FOUND');
 
-        if (Array.isArray(storesConfig) && storesConfig.length > 0) {
-            const uniqueStoreIds = [...new Set(storesConfig.map((item) => item?.store_id).filter(Boolean))];
-            for (const storeId of uniqueStoreIds) {
-                await assertStoreAccess(userId, storeId);
+        const uniqueStoreIds = Array.isArray(storesConfig)
+            ? [...new Set(storesConfig.map((item) => item?.store_id).filter(Boolean))]
+            : [];
+
+        if (uniqueStoreIds.length > 0) {
+            const accessibleIds = await getAccessibleStoreIds(userId);
+            if (accessibleIds !== null) {
+                const unauthorized = uniqueStoreIds.find((sid) => !accessibleIds.includes(sid));
+                if (unauthorized) {
+                    throw new AppError('auth.forbidden', 'FORBIDDEN');
+                }
             }
         }
 
-        await GroupDocumentStore.destroy({ where: { group_id: groupId } });
+        const transaction = await sequelize.transaction();
+        try {
+            await GroupDocumentStore.destroy({ where: { group_id: groupId }, transaction });
 
-        if (Array.isArray(storesConfig) && storesConfig.length > 0) {
-            const rows = storesConfig
-                .filter((item) => item.store_id)
-                .map((item) => ({
-                    group_id: groupId,
-                    store_id: item.store_id,
-                    description: item.description?.trim() || null,
-                    top_k: Math.max(1, Math.min(20, parseInt(item.top_k, 10) || 5)),
-                    return_source_documents: item.return_source_documents !== false
-                }));
-            if (rows.length > 0) {
-                await GroupDocumentStore.bulkCreate(rows, { ignoreDuplicates: true });
+            if (Array.isArray(storesConfig) && storesConfig.length > 0) {
+                const rows = storesConfig
+                    .filter((item) => item.store_id)
+                    .map((item) => ({
+                        group_id: groupId,
+                        store_id: item.store_id,
+                        description: item.description?.trim() || null,
+                        top_k: Math.max(1, Math.min(20, parseInt(item.top_k, 10) || 5)),
+                        return_source_documents: item.return_source_documents !== false
+                    }));
+                if (rows.length > 0) {
+                    await GroupDocumentStore.bulkCreate(rows, { ignoreDuplicates: true, transaction });
+                }
             }
+            await transaction.commit();
+        } catch (err) {
+            await transaction.rollback();
+            throw err;
         }
+
         return await documentStoreService.getGroupDocumentStores(groupId);
     }
 };

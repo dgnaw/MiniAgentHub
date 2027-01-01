@@ -1,11 +1,11 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Sidebar from '../components/layout/Sidebar';
-import { Sparkles, Code, AlertCircle, X, Paperclip, ArrowDown, Database, Building2 } from 'lucide-react';
+import { Sparkles, Code, AlertCircle, X, Paperclip, ArrowDown, Database, Building2, SquarePen } from 'lucide-react';
 import useThemeStore from '../store/themeStore';
 import useAuthStore from '../store/authStore';
 import useChatModeStore from '../store/chatModeStore';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import AiMessage from '../components/chat/AiMessage';
 import ApiKeyModal from '../components/modals/ApiKeyModal';
 import GroupDocumentStoresModal from '../components/modals/GroupDocumentStoresModal';
@@ -23,6 +23,7 @@ const Dashboard = () => {
   const canManageGroupStores = user?.role === 'Admin' || permissions.includes('DOCSTORE_CREATE') || permissions.includes('DOCSTORE_UPDATE') || permissions.includes('GROUP_U');
   const { t } = useTranslation();
   const { id: sessionId } = useParams();
+  const navigate = useNavigate();
 
   const MODEL_DESC_KEY_MAP = useMemo(() => ({
     'gemini:gemini-flash-latest': 'modelDescs.gemini_flash_latest',
@@ -213,16 +214,37 @@ const Dashboard = () => {
             )}
           </div>
 
-          <ModelSelector
-            selectedModel={selectedModel}
-            setSelectedModel={setSelectedModel}
-            groqModels={displayGroqModels}
-            geminiModels={displayGeminiModels}
-            openrouterModels={displayOpenRouterModels}
-            showModelDropdown={showModelDropdown}
-            setShowModelDropdown={setShowModelDropdown}
-            openApiKeyModal={openApiKeyModal}
-          />
+          <div className="flex items-center gap-2 shrink-0">
+            {(sessionId || messages.length > 0) && (
+              <button
+                onClick={() => {
+                  setMessages([]);
+                  setViewedFile(null);
+                  navigate('/');
+                }}
+                title={t('dashboard.newChat')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-medium transition-colors shadow-sm dark:shadow-none shrink-0 border ${
+                  chatType === 'internal' && activeGroup
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                    : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
+                }`}
+              >
+                <SquarePen size={15} />
+                <span className="hidden sm:inline">{t('dashboard.newChat')}</span>
+              </button>
+            )}
+
+            <ModelSelector
+              selectedModel={selectedModel}
+              setSelectedModel={setSelectedModel}
+              groqModels={displayGroqModels}
+              geminiModels={displayGeminiModels}
+              openrouterModels={displayOpenRouterModels}
+              showModelDropdown={showModelDropdown}
+              setShowModelDropdown={setShowModelDropdown}
+              openApiKeyModal={openApiKeyModal}
+            />
+          </div>
         </header>
 
         {messages.length === 0 ? (

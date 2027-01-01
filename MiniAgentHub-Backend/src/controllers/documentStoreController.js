@@ -51,6 +51,19 @@ const documentStoreController = {
         return res.status(201).json({ message: 'Đã chia chunk và lưu vào Document Store.', data });
     }),
 
+    processBatchLoaders: catchAsync(async (req, res) => {
+        const data = await documentStoreService.processBatchLoaders(
+            req.user.id,
+            req.params.storeId,
+            req.files || [],
+            req.body
+        );
+        return res.status(201).json({
+            message: `Đã xử lý ${data.succeeded.length}/${data.total} tài liệu.`,
+            data
+        });
+    }),
+
     deleteLoader: catchAsync(async (req, res) => {
         const result = await documentStoreService.deleteLoader(
             req.user.id,
@@ -94,8 +107,14 @@ const documentStoreController = {
 
     upsertStore: catchAsync(async (req, res) => {
         const result = await documentStoreService.upsertStore(req.user.id, req.params.storeId);
-        await auditService.log({ req, action: 'DOCSTORE_UPSERT', targetType: 'DocumentStore', targetId: req.params.storeId, details: { upserted_chunks: result.upserted_chunks } });
-        return res.status(200).json(result);
+        await auditService.log({
+            req,
+            action: 'DOCSTORE_UPSERT',
+            targetType: 'DocumentStore',
+            targetId: req.params.storeId,
+            details: { queued_loaders: result.queued_loaders, async: Boolean(result.async) }
+        });
+        return res.status(result.async ? 202 : 200).json(result);
     }),
 
     queryStorePlayground: catchAsync(async (req, res) => {

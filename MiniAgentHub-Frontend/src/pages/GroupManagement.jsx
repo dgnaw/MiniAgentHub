@@ -245,7 +245,7 @@ const GroupManagement = () => {
                  />
                  <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">{t('groupManagement.activeGroups')}</h2>
                  <div className="bg-gray-100 dark:bg-[#2a2b30] text-gray-600 dark:text-gray-400 text-xs font-bold px-3 py-1 rounded-md tracking-widest">
-                   {totalGroups} {t('groupManagement.total')}
+                   {t('groupManagement.total')} {totalGroups}
                  </div>
               </div>
               <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
